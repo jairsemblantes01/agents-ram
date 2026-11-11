@@ -224,7 +224,7 @@
   canvas.addEventListener('dblclick', () => { cam.auto = !cam.auto; });
 
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const kindLabel = (n) => ({ session_summary: 'respuesta', note: 'nota' }[n.kind] || 'prompt');
+  const kindLabel = (n) => ({ session_summary: 'respuesta', note: 'nota', fact: 'hecho' }[n.kind] || 'prompt');
 
   function select(n) {
     view.selected = n;

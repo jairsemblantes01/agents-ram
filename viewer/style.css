@@ -9,6 +9,7 @@
   --user_prompt: #57c785;
   --session_summary: #b285e0;
   --note: #e0b14f;
+  --fact: #4fd1c5;
 }
 
 * { box-sizing: border-box; }
@@ -137,6 +138,8 @@ main { padding: 16px 24px 60px; max-width: 900px; margin: 0 auto; }
 .item.tool_use { border-left-color: var(--tool_use); }
 .item.user_prompt { border-left-color: var(--user_prompt); }
 .item.session_summary { border-left-color: var(--session_summary); }
+.item.note { border-left-color: var(--note); }
+.item.fact { border-left-color: var(--fact); }
 
 .item-head {
   display: flex;
@@ -152,6 +155,7 @@ main { padding: 16px 24px 60px; max-width: 900px; margin: 0 auto; }
 .item.user_prompt .item-kind { color: var(--user_prompt); }
 .item.session_summary .item-kind { color: var(--session_summary); }
 .item.note .item-kind { color: var(--note); }
+.item.fact .item-kind { color: var(--fact); }
 .item-source {
   margin-left: 6px;
   padding: 0 6px;

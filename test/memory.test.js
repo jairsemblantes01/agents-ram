@@ -96,6 +96,27 @@ test('hybridSearch exige 2 términos y no devuelve notas con una palabra suelta'
   assert.ok(hits.every((h) => /acme/.test(h.summary)));
 });
 
+test('las llamadas a las herramientas de memoria no se guardan ni salen en búsquedas', async () => {
+  for (const name of ['mcp__agents-ram__memory_search', 'mcp__agents-ram__memory_recent', 'MCP:memory_save']) {
+    assert.strictEqual(summarizeToolUse(name, { query: 'agents ram' }), null, name);
+  }
+  assert.notStrictEqual(summarizeToolUse('mcp__otro__search', { query: 'x' }), null);
+
+  const db = openDb();
+  const p = P('memtools');
+  addObservation(db, {
+    session_id: 'm', project_path: p, kind: 'tool_use', tool_name: 'mcp__agents-ram__memory_search',
+    summary: 'mcp__agents-ram__memory_search: query="agents ram funcionando hooks"',
+  });
+  addObservation(db, {
+    session_id: 'm', project_path: p, kind: 'session_summary',
+    summary: 'Agents RAM funcionando: hooks instalados en los tres clientes',
+  });
+  const hits = await hybridSearch(db, { query: 'agents ram funcionando hooks', project_path: p });
+  assert.ok(hits.length >= 1);
+  assert.ok(hits.every((h) => h.kind !== 'tool_use'), JSON.stringify(hits));
+});
+
 test('pruneToolUse: dry-run no borra; apply borra solo tool_use viejos', () => {
   const db = openDb();
   const p = P('poda');
@@ -124,11 +145,11 @@ test('dedupeSimilar descarta la nota vieja que repite o contradice a una más nu
   assert.strictEqual(dedupeSimilar(corto).length, 2, 'textos muy cortos no se comparan');
 });
 
-test('shouldEmbed salta Read/Glob/Grep pero no Bash ni los resúmenes', () => {
+test('shouldEmbed: ningún tool_use lleva vector; resúmenes y hechos sí', () => {
   assert.strictEqual(shouldEmbed({ kind: 'tool_use', tool_name: 'Read' }), false);
-  assert.strictEqual(shouldEmbed({ kind: 'tool_use', tool_name: 'Grep' }), false);
-  assert.strictEqual(shouldEmbed({ kind: 'tool_use', tool_name: 'Bash' }), true);
+  assert.strictEqual(shouldEmbed({ kind: 'tool_use', tool_name: 'Bash' }), false);
   assert.strictEqual(shouldEmbed({ kind: 'session_summary' }), true);
+  assert.strictEqual(shouldEmbed({ kind: 'fact' }), true);
 });
 
 test('missingEmbeddings: solo lo que debería tener vector, lo importante primero', () => {
@@ -143,7 +164,7 @@ test('missingEmbeddings: solo lo que debería tener vector, lo importante primer
   addEmbedding(db, hecho, new Float32Array(768));
 
   const ids = missingEmbeddings(db, { limit: 100 }).map((r) => r.id).filter((id) => [read, bash, resumen, hecho].includes(id));
-  assert.deepStrictEqual(ids, [resumen, bash], 'sin Read ni el ya embebido; el resumen antes que la herramienta');
+  assert.deepStrictEqual(ids, [resumen], 'ningún tool_use ni el ya embebido');
 });
 
 test('lastSummaryOfSession devuelve el último resumen de esa sesión', () => {
@@ -175,4 +196,95 @@ test('buildGraph: une vecinos semánticos y la secuencia de una sesión, ignora 
   const linked = (x, y) => g.edges.some((e) => (e.a === x && e.b === y) || (e.a === y && e.b === x));
   assert.ok(linked(a, b), 'vectores casi iguales deben unirse');
   assert.ok(!linked(a, c) && !linked(b, c), 'un tema ajeno queda aislado');
+});
+
+test('distill: parseFacts valida, limpia secretos y recorta', () => {
+  const { parseFacts } = require('../lib/distill');
+  const raw = JSON.stringify({ facts: [
+    'La API se comunica con DeUna por RabbitMQ, no por HTTP',
+    'corto',
+    42,
+    'La API se comunica con DeUna por RabbitMQ, no por HTTP',
+    'Pendiente: rotar la clave, API_KEY=abcdefghijk123456 quedó en los logs',
+    '/home/x/api/src/de-una.service.ts fue modificado',
+    'Namespace tochealth en el clúster revisado',
+  ] });
+  const facts = parseFacts(raw);
+  assert.strictEqual(facts.length, 2);
+  assert.match(facts[1], /^Pendiente:/);
+  assert.doesNotMatch(facts[1], /abcdefghijk123456/);
+  assert.deepStrictEqual(parseFacts('no es json'), []);
+  assert.deepStrictEqual(parseFacts('["un hecho suficientemente largo para guardarse"]').length, 1);
+});
+
+test('distill: destila una sesión inactiva, reemplaza hechos parecidos y no repite', async () => {
+  const { pendingSessions, distillSession } = require('../lib/distill');
+  const db = openDb();
+  const p = P('destilar');
+  const add = (sid, kind, summary, ago) => {
+    const id = addObservation(db, { session_id: sid, project_path: p, kind, summary });
+    db.prepare("UPDATE observations SET created_at = datetime('now', ?) WHERE id = ?").run(ago, id);
+    return id;
+  };
+  add('vieja', 'fact', 'El servicio de pagos DeUna usa webhooks HTTP directos', '-3 days');
+  add('d1', 'user_prompt', 'User asked: como se conecta la api con deuna', '-2 hours');
+  add('d1', 'tool_use', 'Edited /x/de-una.service.ts', '-2 hours');
+  add('d1', 'session_summary', 'Respuesta de Claude: la API usa RabbitMQ para hablar con DeUna', '-2 hours');
+  add('activa', 'session_summary', 'Respuesta de Claude: algo en curso todavía', '-1 minutes');
+
+  const pending = pendingSessions(db, { limit: 50 }).map((s) => s.session_id);
+  assert.ok(pending.includes('d1'));
+  assert.ok(!pending.includes('activa'), 'la sesión activa espera');
+
+  let prompt = '';
+  const generate = async (text) => {
+    prompt = text;
+    return JSON.stringify({ facts: ['El servicio de pagos DeUna usa RabbitMQ, no webhooks HTTP directos'] });
+  };
+  const s = pendingSessions(db, { limit: 50 }).find((x) => x.session_id === 'd1');
+  const stored = await distillSession(db, s, { generate });
+  assert.strictEqual(stored.length, 1);
+  const date = db.prepare('SELECT created_at FROM observations WHERE id = ?').get(stored[0].id).created_at;
+  assert.strictEqual(date, s.last_at, 'el hecho lleva la fecha de la sesión');
+  assert.match(prompt, /archivos tocados en la sesión: \/x\/de-una.service.ts/);
+
+  const facts = db.prepare("SELECT summary FROM observations WHERE kind = 'fact' AND project_path = ?").all(p);
+  assert.deepStrictEqual(facts.map((f) => f.summary), ['El servicio de pagos DeUna usa RabbitMQ, no webhooks HTTP directos']);
+  assert.ok(!pendingSessions(db, { limit: 50 }).some((x) => x.session_id === 'd1'), 'ya no está pendiente');
+
+  // El modelo caído no marca la sesión: se reintenta luego.
+  add('d2', 'session_summary', 'Respuesta de Claude: otra sesión terminada con contenido', '-1 hours');
+  const s2 = pendingSessions(db, { limit: 50 }).find((x) => x.session_id === 'd2');
+  assert.strictEqual(await distillSession(db, s2, { generate: async () => null }), null);
+  assert.ok(pendingSessions(db, { limit: 50 }).some((x) => x.session_id === 'd2'));
+});
+
+test('hybridSearch: excludeKinds deja fuera tool_use y los hechos pesan más', async () => {
+  const db = openDb();
+  const p = P('pesos');
+  addObservation(db, { session_id: 'w', project_path: p, kind: 'tool_use', tool_name: 'Bash', summary: 'Bash: curl rabbitmq deuna cola pagos' });
+  addObservation(db, { session_id: 'w', project_path: p, kind: 'user_prompt', summary: 'User asked: rabbitmq deuna cola pagos' });
+  addObservation(db, { session_id: 'w', project_path: p, kind: 'fact', summary: 'DeUna escucha la cola de pagos en rabbitmq' });
+  const hits = await hybridSearch(db, { query: 'rabbitmq deuna cola pagos', project_path: p, excludeKinds: ['tool_use'] });
+  assert.ok(hits.every((h) => h.kind !== 'tool_use'));
+  assert.strictEqual(hits[0].kind, 'fact');
+});
+
+test('summarizeUserPrompt ignora los avisos que el cliente mete como mensaje', () => {
+  const { summarizeUserPrompt } = require('../lib/summarize');
+  assert.strictEqual(summarizeUserPrompt('<task-notification> <task-id>x</task-id> done</task-notification>'), null);
+  assert.match(summarizeUserPrompt('hazlo'), /hazlo/);
+});
+
+test('compactVectors conserva los vectores vivos y la búsqueda sigue funcionando', () => {
+  const { compactVectors, semanticSearchRaw } = require('../lib/db');
+  const db = openDb();
+  if (!db.vecEnabled) return;
+  const p = P('compactar');
+  const v = new Float32Array(768); v[0] = 1;
+  const a = addObservation(db, { session_id: 'c', project_path: p, kind: 'fact', summary: 'vector vivo para compactar' });
+  addEmbedding(db, a, v);
+  const before = db.prepare('SELECT COUNT(*) n FROM observations_vec').get().n;
+  assert.strictEqual(compactVectors(db), before);
+  assert.ok(semanticSearchRaw(db, v, { limit: 5 }).some((r) => r.id === a));
 });

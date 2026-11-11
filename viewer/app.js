@@ -3,12 +3,14 @@ const KIND_COLORS = {
   user_prompt: 'var(--user_prompt)',
   session_summary: 'var(--session_summary)',
   note: 'var(--note)',
+  fact: 'var(--fact)',
 };
 const KIND_LABELS = {
   tool_use: 'Herramientas',
   user_prompt: 'Prompts',
   session_summary: 'Respuestas',
   note: 'Notas',
+  fact: 'Hechos',
 };
 const SOURCE_LABELS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
 const sourceLabel = (s) => SOURCE_LABELS[s] || s;

@@ -3,10 +3,27 @@
 //   node bin/prune.js                 # cuántos se borrarían (más de 30 días)
 //   node bin/prune.js --days 14       # otro umbral
 //   node bin/prune.js --apply         # borra de verdad
-const { openDb, pruneToolUse } = require('../lib/db');
+//   node bin/prune.js --vectors       # solo los vectores de los tool_use (las filas se quedan)
+const { openDb, pruneToolUse, pruneToolUseVectors, compactVectors } = require('../lib/db');
 
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
+
+if (args.includes('--vectors')) {
+  const n = pruneToolUseVectors(openDb(), { dryRun: !apply });
+  console.log(apply
+    ? `Borrados ${n} vectores de tool_use. Corre VACUUM (node bin/prune.js --vacuum) para recuperar el espacio en disco.`
+    : `${n} vectores de tool_use se borrarían. Usa --vectors --apply para borrarlos.`);
+  process.exit(0);
+}
+if (args.includes('--vacuum')) {
+  const db = openDb();
+  const kept = compactVectors(db);
+  db.exec('VACUUM');
+  db.pragma('wal_checkpoint(TRUNCATE)');
+  console.log(`Índice de vectores rehecho (${kept} vectores) y VACUUM hecho.`);
+  process.exit(0);
+}
 const i = args.indexOf('--days');
 const days = i >= 0 ? Number(args[i + 1]) : 30;
 if (!Number.isFinite(days) || days < 1) {

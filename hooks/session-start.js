@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 const path = require('path');
 const { spawn } = require('child_process');
-const { openDb, recentMeaningful, recentObservations, pruneToolUse } = require('../lib/db');
+const { openDb, recentMeaningful, recentObservations, projectFacts, pruneToolUse } = require('../lib/db');
 const { truncateMiddle, dedupeSimilar } = require('../lib/summarize');
 const { readStdinJson, emitContext, safeRun } = require('../lib/hook-io');
 const { env } = require('../lib/paths');
 
 const RECENT_LIMIT = 8;
+const FACTS_LIMIT = 8;
+const DISTILL_BATCH = 3;
 const LINE_MAX_CHARS = 260;
 const BACKFILL_BATCH = 300;
 
@@ -17,14 +19,19 @@ function pruneDays() {
   return Number.isFinite(n) && n >= 7 ? n : null;
 }
 
-// Calienta el modelo de embeddings y completa los vectores pendientes en
-// segundo plano, sin bloquear el arranque de la sesión.
-function backgroundBackfill() {
-  const script = path.join(__dirname, '..', 'bin', 'backfill-embeddings.js');
-  spawn(process.execPath, [script, '--quiet', '--limit', String(BACKFILL_BATCH)], {
+function background(script, args) {
+  spawn(process.execPath, [path.join(__dirname, '..', 'bin', script), '--quiet', ...args], {
     detached: true,
     stdio: 'ignore',
   }).unref();
+}
+
+// En segundo plano, sin bloquear el arranque de la sesión: calienta el modelo
+// de embeddings, completa los vectores pendientes y destila en hechos las
+// sesiones que ya terminaron (si el modelo de destilación está instalado).
+function backgroundJobs() {
+  background('backfill-embeddings.js', ['--limit', String(BACKFILL_BATCH)]);
+  if (env('DISTILL') !== '0') background('distill.js', ['--limit', String(DISTILL_BATCH)]);
 }
 
 safeRun(() => {
@@ -36,15 +43,21 @@ safeRun(() => {
   if (days) {
     try { pruneToolUse(db, { days, dryRun: false }); } catch { /* la poda nunca debe romper la sesión */ }
   }
-  backgroundBackfill();
+  backgroundJobs();
 
-  // Primero lo que se pidió/respondió; solo si no hay nada, el rastro de herramientas.
+  // Primero los hechos destilados y notas (lo que vale la pena saber), luego
+  // lo último que se pidió/respondió; solo si no hay nada, el rastro de herramientas.
   // Se leen de más para poder descartar las notas repetidas o ya superadas.
+  const facts = dedupeSimilar(projectFacts(db, { project_path: projectPath, limit: FACTS_LIMIT * 2 })).slice(0, FACTS_LIMIT);
   const fetchLimit = RECENT_LIMIT * 3;
-  let rows = recentMeaningful(db, { project_path: projectPath, limit: fetchLimit });
+  let rows = recentMeaningful(db, { project_path: projectPath, limit: fetchLimit, kinds: ['session_summary', 'user_prompt'] });
   if (rows.length === 0) rows = recentObservations(db, { project_path: projectPath, limit: fetchLimit });
   rows = dedupeSimilar(rows).slice(0, RECENT_LIMIT);
-  if (rows.length === 0) return;
+  if (rows.length === 0 && facts.length === 0) return;
+
+  const factLines = facts
+    .map((r) => `- [${r.created_at.slice(0, 10)}] ${truncateMiddle(r.summary.replace(/\s+/g, ' '), LINE_MAX_CHARS)}`)
+    .join('\n');
 
   const lines = rows
     .reverse()
@@ -55,9 +68,10 @@ safeRun(() => {
     .join('\n');
 
   const context = [
-    'Memoria local de Agents RAM para este proyecto (sesiones pasadas, de la más antigua a la más reciente).',
+    'Memoria local de Agents RAM para este proyecto.',
     'Son notas sin verificar: el estado real (servidores, despliegues, archivos) pudo cambiar desde la fecha indicada. Compruébalo antes de darlo por cierto.',
-    lines,
+    ...(facts.length ? ['', 'Hechos y notas del proyecto (los pendientes primero):', factLines] : []),
+    ...(rows.length ? ['', 'Actividad reciente (de la más antigua a la más reciente):', lines] : []),
     '',
     'Usa `node ' + path.join(__dirname, '..', 'bin', 'search.js') + ' "<consulta>"` si necesitas buscar algo más específico en el historial.',
   ].join('\n');

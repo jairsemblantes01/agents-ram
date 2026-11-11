@@ -44,7 +44,9 @@ safeRun(async () => {
   // Surface older, relevant memory triggered by this prompt (skip anything
   // from the current session — that's already in the live conversation).
   const found = (await hybridSearch(db, {
-    query: user_input, project_path: projectPath, limit: INJECT_LIMIT * 3, vector,
+    // El rastro de herramientas se queda fuera: casi nunca es lo que hace falta
+    // y era la mayor fuente de recuerdos ajenos al mensaje.
+    query: user_input, project_path: projectPath, limit: INJECT_LIMIT * 3, vector, excludeKinds: ['tool_use'],
   })).filter((r) => r.session_id !== session_id);
   const hits = dedupeSimilar(found).slice(0, INJECT_LIMIT);
 

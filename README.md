@@ -59,6 +59,9 @@ The whole thing is a few hundred lines of plain Node.js you can read in one sitt
 - **Hybrid search.** Keyword search (SQLite FTS5) and semantic search (local embeddings with
   `nomic-embed-text` via [Ollama](https://ollama.com)), fused with Reciprocal Rank Fusion. "login"
   finds a note about "JWT authentication" even with no words in common.
+- **Distilled facts.** When a session ends, a small local model (Ollama, `qwen2.5:7b`) turns it
+  into a few durable facts and open to-dos. Facts outrank raw prompts and answers in search, are
+  shown first at session start, and replace older facts that say almost the same thing.
 - **Precision over recall.** A calibrated distance threshold, a minimum shared-term rule and
   near-duplicate removal keep unrelated memory out of your prompts.
 - **Private by default.** Common secrets are redacted before anything touches disk, and
@@ -145,7 +148,7 @@ Everything lives in one table, `observations`, with a full-text index and a vect
 
 | Column | Meaning |
 |---|---|
-| `kind` | `user_prompt`, `session_summary` (an answer), `tool_use` or `note` (saved through MCP) |
+| `kind` | `user_prompt`, `session_summary` (an answer), `tool_use`, `note` (saved through MCP) or `fact` (distilled from a finished session) |
 | `summary` | The compact, redacted text that is indexed and shown |
 | `project_path` | The working directory of the session |
 | `session_id` | The client's session or conversation ID |
@@ -166,6 +169,28 @@ Everything lives in one table, `observations`, with a full-text index and a vect
 4. **Clean-up.** Notes that say almost the same thing (Jaccard similarity of 0.6 or more) keep only
    the newest one, so "X is broken" does not come back after "X is fixed". Memories from the current
    session are skipped, because they are already in the conversation.
+
+### Distilled facts
+
+Raw prompts and answers are noisy: in a real database about 94% of the rows are tool calls and
+only a handful are notes someone chose to save. So Agents RAM distils each finished session into
+up to five facts, in the background:
+
+1. At every session start, `bin/distill.js` is spawned detached (it never delays the session).
+2. It picks up to 3 sessions from the last 30 days that have been idle for 20 minutes and have
+   new prompts or answers since they were last distilled.
+3. Their prompts, answers and touched files go to a local model (`qwen2.5:7b` by default) with
+   instructions to keep only the **final state**: how something works, decisions, business
+   rules and explicit to-dos (`Pendiente: …`).
+4. The output is validated (JSON, length, secrets redacted, log-style lines like "file X was
+   modified" dropped) and stored as `kind = 'fact'`. A new fact replaces any older fact of the
+   same project with a Jaccard similarity of 0.5 or more.
+
+Facts weigh 1.6× in the fused ranking, together with notes, and session start injects them in
+their own section, open to-dos first. Without the model installed, nothing changes.
+
+Tool calls are still stored (keyword search over MCP finds them), but they no longer get vectors
+and are no longer injected with prompts: they were the main source of unrelated memory.
 
 ### Project scope
 
@@ -274,16 +299,18 @@ args = ["/path/to/agents-ram/bin/mcp.js"]
 
 </details>
 
-### 3. Optional: enable semantic search
+### 3. Optional: enable semantic search and distilled facts
 
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh   # installs Ollama as a local service
 ollama pull nomic-embed-text                     # about 275 MB, one-time download
+ollama pull qwen2.5:7b                           # about 4.7 GB, for distilled facts
 ```
 
 Nothing else to configure. Agents RAM detects Ollama on `http://localhost:11434` and starts using
 it. Memory stored before Ollama was available gets its vectors filled in automatically in the
-background.
+background. Each model is optional on its own: without `qwen2.5:7b` there are no distilled facts,
+everything else works the same.
 
 ### 4. Verify
 
@@ -351,12 +378,13 @@ separate from any vault you curate by hand.
 | `node bin/doctor.js --clear-errors` | Empties the hook error log once you have dealt with old errors. |
 | `node bin/backfill-embeddings.js [--limit N] [--quiet]` | Computes missing vectors. Runs automatically at each session start, 300 rows at a time. |
 | `node bin/prune.js [--days N] [--apply]` | Deletes `tool_use` rows older than N days (30 by default). Without `--apply` it only counts them. |
+| `node bin/prune.js --vectors [--apply]` | Deletes the vectors of `tool_use` rows (stored by older versions). The rows stay. Follow with `node bin/prune.js --vacuum` to give the space back to the disk. |
+| `node bin/distill.js [--limit N] [--days N] [--session ID] [--dry-run]` | Distils finished sessions into facts. Runs automatically at session start, 3 sessions at a time. `--dry-run` prints the facts without storing them. |
 | `node bin/scrub.js [--apply]` | Re-applies secret redaction to rows stored before it existed. Without `--apply` it only counts them. |
 
 `tool_use` rows are about 95% of the database and lose value quickly. Nothing is ever deleted unless
 you run `prune.js --apply` or set `AGENTS_RAM_PRUNE_DAYS` (minimum 7) to prune at every session
-start. File reads and searches (`Read`, `Glob`, `Grep`, `LS`, `ToolSearch`) are not embedded: keyword
-search finds them fine, and they are about 40% of the volume.
+start. No `tool_use` row is embedded: keyword search finds them fine.
 
 ## Configuration
 
@@ -369,6 +397,8 @@ There is no config file. Environment variables:
 | `AGENTS_RAM_PRUNE_DAYS` | unset | Opt-in: delete `tool_use` rows older than N days (min 7) at session start |
 | `AGENTS_RAM_SOURCE` | from the MCP client's name | Force the `source` recorded by the MCP server |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama endpoint |
+| `AGENTS_RAM_DISTILL_MODEL` | `qwen2.5:7b` | Ollama model that distils sessions into facts |
+| `AGENTS_RAM_DISTILL` | unset | `0` turns off distillation at session start |
 
 Tuning constants, as plain values in the code:
 
@@ -380,7 +410,9 @@ Tuning constants, as plain values in the code:
 | `RECENT_LIMIT` | `hooks/session-start.js` | `8` | Memories injected at session start |
 | `LINE_MAX_CHARS` | hooks | `240`-`260` | Length of each injected line (keeps head and tail) |
 | `EMBED_TIMEOUT_MS` | hooks | `600`-`1500` | How long a hook waits for an embedding before going on without it |
-| `EMBED_SKIP_TOOLS` | `lib/db.js` | `Read, Glob, Grep, LS, ToolSearch` | Tools whose records get no vector |
+| `KIND_WEIGHT` | `lib/db.js` | `fact: 1.6, note: 1.6` | Extra weight in the fused ranking |
+| `IDLE_MINUTES` | `lib/distill.js` | `20` | Inactivity before a session is distilled |
+| `REPLACE_SIMILARITY` | `lib/distill.js` | `0.5` | Jaccard similarity at which a new fact replaces an old one |
 
 ## Privacy and security
 

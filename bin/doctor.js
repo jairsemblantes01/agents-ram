@@ -11,6 +11,7 @@ const path = require('path');
 const { openDb, DB_PATH, overallStats } = require('../lib/db');
 const { embed, OLLAMA_BASE, MODEL } = require('../lib/embeddings');
 const { ERROR_LOG } = require('../lib/hook-io');
+const { env } = require('../lib/paths');
 
 const ROOT = path.join(__dirname, '..');
 const EVENTS = { SessionStart: 'session-start.js', UserPromptSubmit: 'user-prompt-submit.js', PostToolUse: 'post-tool-use.js', Stop: 'stop.js' };
@@ -113,12 +114,26 @@ function checkDb() {
     SELECT COUNT(*) AS total, SUM(v.rowid IS NOT NULL) AS con
     FROM observations o LEFT JOIN observations_vec v ON v.rowid = o.id
     WHERE o.created_at >= datetime('now', '-7 days')
-      AND (o.kind != 'tool_use' OR o.tool_name IS NULL OR o.tool_name NOT IN ('Read','Glob','Grep','LS','ToolSearch'))
+      AND o.kind != 'tool_use'
   `).get();
   const pct = cov.total ? Math.round((100 * (cov.con || 0)) / cov.total) : 100;
   pct >= 80
     ? ok(`Vectores al día: ${pct}% de lo que debería tenerlos (últimos 7 días)`)
     : warn(`Solo ${pct}% con vector (últimos 7 días). Ejecuta \`node bin/backfill-embeddings.js\``);
+}
+
+async function checkDistill() {
+  title('Destilación de hechos');
+  const { DISTILL_MODEL, ensureSchema } = require('../lib/distill');
+  if (env('DISTILL') === '0') return ok('Desactivada (AGENTS_RAM_DISTILL=0)');
+  if (!(await require('../lib/distill').modelAvailable())) {
+    return warn(`Falta el modelo de destilación: ollama pull ${DISTILL_MODEL} (sin él no se generan hechos)`);
+  }
+  const db = openDb();
+  ensureSchema(db);
+  const facts = db.prepare("SELECT COUNT(*) AS n FROM observations WHERE kind = 'fact'").get().n;
+  const done = db.prepare('SELECT COUNT(*) AS n FROM distilled_sessions').get().n;
+  ok(`${DISTILL_MODEL} disponible · ${facts} hechos de ${done} sesiones destiladas`);
 }
 
 async function checkOllama() {
@@ -180,6 +195,7 @@ function clearErrors() {
   checkMcp();
   checkDb();
   await checkOllama();
+  await checkDistill();
   checkErrors();
   console.log(problems.length ? `\n${problems.length} problema(s) por revisar.` : '\nTodo en orden.');
   process.exit(problems.length ? 1 : 0);
