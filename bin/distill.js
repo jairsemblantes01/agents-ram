@@ -8,6 +8,7 @@
 //   node bin/distill.js --dry-run          # muestra los hechos sin guardarlos
 //   node bin/distill.js --quiet            # sin salida (lo usa SessionStart)
 // Modelo: AGENTS_RAM_DISTILL_MODEL (por defecto qwen2.5:7b).
+require('../lib/node-check').requireNode();
 const fs = require('fs');
 const path = require('path');
 const { openDb, addEmbedding, DB_DIR } = require('../lib/db');

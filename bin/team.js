@@ -21,9 +21,10 @@
 //   node bin/team.js notify --json                          novedades no avisadas (lo usa la barra)
 // Invitado
 //   node bin/team.js join <enlace> --name "Tu nombre" [--dir ~/toc]
+require('../lib/node-check').requireNode();
 const team = require('../lib/team');
 
-const FLAGS = /^--(name|note|days|uses|role|projects|dir|to)$/;
+const FLAGS = /^--(name|note|days|uses|role|projects|dir|to|client|cwd)$/;
 const flag = (args, name, fallback = null) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : fallback; };
 const ids = (s) => String(s || '').split(',').map(Number).filter(Number.isInteger).filter((n) => n > 0);
 
@@ -124,6 +125,7 @@ async function main(args) {
     case 'invites': for (const i of (await team.adminState()).invites) log(`#${i.id}  ${i.status.padEnd(9)} ${team.ROLE_LABEL[i.role]} ${i.uses}/${i.max_uses} caduca ${i.expires_at}  ${i.note}`); return null;
     case 'events': for (const e of (await team.events()).events) log(`${e.at}  ${e.summary}`); return null;
     case 'backup': { const r = await team.backup(); return log(`Respaldo guardado: ${r.file} (${r.items} elementos, ${r.notes} notas, ${r.projects} proyectos, ${r.users} usuarios)`); }
+    case 'presence': await team.presence({ client: flag(args, '--client', 'claude'), cwd: flag(args, '--cwd', ''), ended: args.includes('--ended') }); return null;
     case 'role': await team.setUserRole(a, b); return log(`Usuario #${a}: ${team.ROLE_LABEL[b]}`);
     case 'revoke-user': await team.revokeUser(a); return log(`Usuario #${a} revocado.`);
     case 'revoke-invite': await team.revokeInvite(a); return log(`Invitación #${a} revocada.`);

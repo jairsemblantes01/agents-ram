@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('../lib/node-check').requireNode();
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -149,6 +150,7 @@ async function handleTeam(req, res, url) {
     if (what === 'events') return ok(await team.events({ unseenOnly: url.searchParams.get('unseen') === '1' }));
     if (what === 'folder-candidates') return ok(team.folderCandidates(url.searchParams.get('project') || ''));
     if (what === 'project-status') return ok(await team.projectStatus(url.searchParams.get('tag') || ''));
+    if (what === 'presence') return ok(await team.presenceList());
     if (what === 'reports') return ok(await team.listReports(Object.fromEntries(['project', 'user', 'from', 'to', 'limit'].map((k) => [k, url.searchParams.get(k)]).filter(([, v]) => v))));
     return sendJson(res, 404, { error: 'No encontrado' });
   }

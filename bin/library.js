@@ -8,6 +8,7 @@
 //   node bin/library.js import <skills|agents> <nombre> <ruta>
 //   node bin/library.js unsync          quita de los clientes todo lo de la biblioteca
 // También se maneja desde el visor (npm run viewer → pestaña Biblioteca).
+require('../lib/node-check').requireNode();
 const os = require('os');
 const lib = require('../lib/library');
 

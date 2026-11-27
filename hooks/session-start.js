@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+require('../lib/node-check').requireNode({ hook: true });
 const path = require('path');
 const { spawn } = require('child_process');
 const { openDb, recentMeaningful, recentObservations, projectFacts, pruneToolUse, tagsFor, originLabel } = require('../lib/db');
 const { truncateMiddle, dedupeSimilar } = require('../lib/summarize');
-const { readStdinJson, emitContext, safeRun } = require('../lib/hook-io');
+const { beat } = require('../lib/presence');
+const { readStdinJson, emitContext, safeRun, CLIENT } = require('../lib/hook-io');
 const { env } = require('../lib/paths');
 
 const RECENT_LIMIT = 8;
@@ -37,6 +39,7 @@ function backgroundJobs() {
 safeRun(() => {
   const input = readStdinJson();
   const projectPath = input.cwd || process.cwd();
+  beat({ client: CLIENT, cwd: projectPath }); // presencia en el equipo (si hay)
 
   const db = openDb();
   const days = pruneDays();

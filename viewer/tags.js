@@ -829,7 +829,11 @@
         <h3>Miembros del proyecto (${seeing.length})</h3>
         <label class="team-inline"><input type="checkbox" id="tt-general" ${p.general ? 'checked' : ''}> <b>Todo el equipo (General)</b> <span class="proj-muted">· incluye a quienes se unan después</span></label>
         ${st.groups.length ? `<div class="team-access">Equipos: ${st.groups.map((g) => `<label><input type="checkbox" class="tt-group" value="${g.id}" ${g.selected ? 'checked' : ''}> ${esc(g.name)} <span class="proj-muted">(${g.members})</span></label>`).join('')}</div>` : ''}
-        <table class="team-table"><tbody>${seeing.map((m) => `<tr><td><b>${esc(m.name)}</b></td><td class="proj-muted">${esc(m.roleLabel)}</td><td class="proj-muted">lo ve por: ${esc(m.via.join(', '))}</td>
+        <p class="lib-hint">El rol vale para todo el equipo: el <b>editor</b> sube hechos, notas y documentos y edita la biblioteca; el <b>lector</b> solo recibe. «Activo ahora» quiere decir que tiene una sesión de un agente abierta (se actualiza sola).</p>
+        <table class="team-table"><tbody>${seeing.map((m) => `<tr><td><b>${esc(m.name)}</b></td>
+          <td><select class="tt-member-role" data-id="${m.id}" aria-label="Rol de ${esc(m.name)}">${[['editor', 'editor'], ['viewer', 'lector']].map(([v, l]) => `<option value="${v}" ${m.role === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+          <td data-presence-user="${m.id}">${window.AgentsPresence.html(m.presence, st.now)}</td>
+          <td class="proj-muted">lo ve por: ${esc(m.via.join(', '))}</td>
           <td>${m.via.includes('directo') ? `<button type="button" class="danger tt-member-rm" data-id="${m.id}">Quitar del proyecto</button>` : `<span class="proj-muted">${m.via.includes('General') ? 'desmarca General para quitarlo' : 'quítalo del equipo para quitarlo'}</span>`}</td></tr>`).join('') || '<tr><td class="proj-muted">Solo los administradores lo ven por ahora.</td></tr>'}</tbody></table>
         <div class="team-row">
           ${notSeeing.length ? `<select id="tt-member-pick">${notSeeing.map((m) => `<option value="${m.id}">${esc(m.name)} (${esc(m.roleLabel)})</option>`).join('')}</select><button type="button" id="tt-member-add">Añadir al proyecto</button>` : '<span class="proj-muted">Todas las personas registradas ya lo ven.</span>'}
@@ -846,7 +850,7 @@
         <h3>${isAdmin ? 'Reportes de actividad' : 'Lo que se reporta de ti'}</h3>
         <p class="lib-hint">${isAdmin
     ? 'Lo que cada invitado hizo con agentes en este proyecto. Llegan cuando cada persona sincroniza.'
-    : 'Esto es lo que ve el administrador de tu trabajo en este proyecto. Se envía al sincronizar.'}</p>
+    : 'Esto es lo que ve el administrador de tu trabajo en este proyecto. Se envía al sincronizar. Además ve cuándo tienes una sesión de agente abierta (qué agente y en qué proyecto del equipo, nada del contenido).'}</p>
         <div class="team-row">
           ${isAdmin ? `<select id="tt-rep-user"><option value="">Todos los miembros</option>${(st.members || []).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>` : ''}
           <select id="tt-rep-days"><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="">Todo</option></select>
@@ -930,6 +934,12 @@
     };
     $('#tt-general').addEventListener('change', (e) => busyTeam(e.target, async () => { await saveAccess(); await again(e.target.checked ? 'Ahora lo ve todo el equipo.' : 'Ya no lo ve todo el equipo: solo equipos y personas marcados.'); }));
     box.querySelectorAll('.tt-group').forEach((cb) => cb.addEventListener('change', () => busyTeam(cb, async () => { await saveAccess(); await again('Equipos actualizados.'); })));
+    box.querySelectorAll('.tt-member-role').forEach((sel) => sel.addEventListener('change', () => busyTeam(sel, async () => {
+      const name = sel.closest('tr').querySelector('b').textContent;
+      await teamApi('PUT', `/users/${sel.dataset.id}`, { role: sel.value });
+      await again(`${name} ahora es ${sel.selectedOptions[0].textContent}. Lo nota en su próxima sincronización.`);
+    })));
+    window.AgentsPresence.watch();
     box.querySelectorAll('.tt-member-rm').forEach((b) => b.addEventListener('click', () => busyTeam(b, async () => {
       await teamApi('POST', '/project-member', { projectId: p.id, userId: Number(b.dataset.id), add: false });
       await again('Quitado del proyecto: en su próxima sincronización deja de recibirlo.');

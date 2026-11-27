@@ -755,3 +755,15 @@ main { padding: 16px 24px 60px; max-width: 900px; margin: 0 auto; }
 h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .doc-st .ic { width: 12px; height: 12px; vertical-align: -1px; }
 .close .ic { width: 16px; height: 16px; }
+
+/* Presencia de los miembros */
+.pres { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.pres i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .5; }
+.pres.on { color: var(--user_prompt); font-weight: 600; }
+.pres.on i { background: var(--user_prompt); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--user_prompt) 25%, transparent); animation: pres-pulse 2s ease-in-out infinite; }
+.pres.recent { color: var(--note); }
+.pres.recent i { background: var(--note); opacity: 1; }
+.pres.off { color: var(--muted); }
+@keyframes pres-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--user_prompt) 10%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .pres.on i { animation: none; } }
+.tt-member-role { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12.5px; }

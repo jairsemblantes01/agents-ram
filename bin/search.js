@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('../lib/node-check').requireNode();
 const { openDb, hybridSearch, recentObservations } = require('../lib/db');
 
 function parseArgs(argv) {

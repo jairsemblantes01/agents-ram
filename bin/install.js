@@ -8,6 +8,7 @@
 //   node bin/install.js --uninstall        quita solo lo de Agents RAM
 //   node bin/install.js --join <enlace> --name "Tu nombre"
 //                                          instala, se une al equipo y muestra qué carpetas y repos tener
+require('../lib/node-check').requireNode();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

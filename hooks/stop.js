@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('../lib/node-check').requireNode({ hook: true });
 const { openDb, addObservation, addEmbedding, lastSummaryOfSession } = require('../lib/db');
 const { embed } = require('../lib/embeddings');
 const { stripPrivate, truncateMiddle } = require('../lib/summarize');

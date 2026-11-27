@@ -267,9 +267,10 @@
         <h3>Usuarios</h3>
         <table class="team-table"><tbody>${a.users.map((u) => `<tr>
           <td><b>${esc(u.name)}</b>${u.id === a.userId ? ' <span class="proj-muted">(tú)</span>' : ''}</td>
-          <td>${u.revoked ? '<span class="lib-chip conflict">revocado</span>' : `<select class="team-user-role" data-id="${u.id}" ${u.id === a.userId ? 'disabled' : ''}>${Object.entries(ROLE).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</td>
+          <td>${u.revoked ? '<span class="lib-chip conflict">revocado</span>' : `<select class="team-user-role" data-id="${u.id}" ${u.id === a.userId ? 'disabled' : ''}>${Object.entries(ROLE).filter(([k]) => k !== 'admin' || u.role === 'admin').map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</td>
           <td class="proj-muted">General${(u.groups || []).map((g) => `, ${esc((a.groups.find((x) => x.id === g) || {}).name || '')}`).join('')}</td>
-          <td>visto ${esc(when(u.last_seen))}</td>
+          <td data-presence-user="${u.id}">${window.AgentsPresence.html(u.presence, a.now)}</td>
+          <td class="proj-muted">visto ${esc(when(u.last_seen))}</td>
           <td>${!u.revoked && u.id !== a.userId ? `<button type="button" class="danger team-revoke-user" data-id="${u.id}">Quitar acceso</button>` : ''}</td>
         </tr>`).join('')}</tbody></table>
         <p class="team-msg lib-msg"></p>
@@ -302,6 +303,7 @@
   }
 
   function wireAdmin(a) {
+    window.AgentsPresence.watch();
     ['#rep-project', '#rep-user', '#rep-days'].forEach((sel) => $(sel)?.addEventListener('change', loadTeamReports));
     loadTeamReports();
     $('#team-seen')?.addEventListener('click', (e) => busy(e.target, async () => { await api('POST', '/seen', { id: Number(e.target.dataset.id) }); await render(); }));

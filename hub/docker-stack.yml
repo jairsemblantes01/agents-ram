@@ -5,7 +5,7 @@
 #   docker service logs agents-ram_hub     # la clave de administrador y el código de recuperación (una vez)
 services:
   hub:
-    image: agents-ram-hub:5
+    image: agents-ram-hub:6
     environment:
       HUB_PUBLIC_URL: https://${HUB_DOMAIN}
       HUB_NAME: ${HUB_NAME:-Agents RAM}

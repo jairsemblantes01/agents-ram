@@ -198,6 +198,29 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_reports_project ON reports(project_id, started_at);
 `);
 const MAX_REPORT_BYTES = 256 * 1024;
+
+// Presencia: cuándo cada persona tiene una sesión de agente abierta. Los hooks
+// avisan como mucho una vez por minuto con el agente y los proyectos del equipo
+// en que trabaja; nada del contenido. Una fila por persona y agente.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS presence (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    client TEXT NOT NULL,
+    at TEXT NOT NULL,
+    project_ids TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (user_id, client)
+  );
+`);
+const PRESENCE_CLIENTS = ['claude', 'codex', 'cursor', 'opencode'];
+// Lo de las últimas 24 h, del más reciente al más viejo, con nombres de proyecto.
+function presenceOf(userId) {
+  return db.prepare("SELECT client, at, project_ids FROM presence WHERE user_id = ? AND at >= datetime('now', '-1 day') ORDER BY at DESC").all(userId)
+    .map((r) => {
+      const ids = JSON.parse(r.project_ids);
+      const names = ids.length ? db.prepare(`SELECT id, name FROM projects WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
+      return { client: r.client, at: r.at, projects: names };
+    });
+}
 // Documentos de los agentes (.ai/**/*.md de cada proyecto), con versión e historial.
 db.exec(`
   CREATE TABLE IF NOT EXISTS project_docs (
@@ -776,6 +799,22 @@ async function route(req, res) {
     return send(res, 404, { error: 'No encontrado' });
   }
 
+  // Presencia: «tengo una sesión de agente abierta» (o «la cerré»).
+  if (p === '/api/presence' && m === 'POST') {
+    const body = await readJson(req);
+    const client = String(body.client || '');
+    if (!PRESENCE_CLIENTS.includes(client)) return send(res, 400, { error: 'Agente no válido' });
+    if (body.ended) {
+      db.prepare('DELETE FROM presence WHERE user_id = ? AND client = ?').run(user.id, client);
+      return send(res, 200, { ok: true });
+    }
+    const visible = new Set(visibleProjectIds(user));
+    const ids = [...new Set((Array.isArray(body.projectIds) ? body.projectIds : []).map(Number))].filter((x) => visible.has(x)).slice(0, 20);
+    db.prepare(`INSERT INTO presence (user_id, client, at, project_ids) VALUES (?, ?, datetime('now'), ?)
+      ON CONFLICT(user_id, client) DO UPDATE SET at = excluded.at, project_ids = excluded.project_ids`).run(user.id, client, JSON.stringify(ids));
+    return send(res, 200, { ok: true });
+  }
+
   // Reportes de actividad: los invitados envían los suyos; ven solo los propios.
   if (p === '/api/reports' && m === 'POST') {
     const body = await readJson(req, MAX_BODY);
@@ -892,10 +931,16 @@ async function route(req, res) {
   // --- Solo administrador ---
   if (user.role !== 'admin') return send(res, 403, { error: 'Solo el administrador' });
 
+  if (p === '/api/admin/presence' && m === 'GET') {
+    const users = db.prepare('SELECT id FROM users WHERE revoked = 0').all();
+    return send(res, 200, { now: nowSql(), users: Object.fromEntries(users.map((u) => [u.id, presenceOf(u.id)])) });
+  }
+
   if (p === '/api/admin/state' && m === 'GET') {
     return send(res, 200, {
       hub: { name: hubName() },
-      users: db.prepare('SELECT id, name, role, revoked, created_at, last_seen FROM users ORDER BY id').all().map((u) => ({ ...u, groups: groupsOf(u.id) })),
+      users: db.prepare('SELECT id, name, role, revoked, created_at, last_seen FROM users ORDER BY id').all().map((u) => ({ ...u, groups: groupsOf(u.id), presence: presenceOf(u.id) })),
+      now: nowSql(),
       groups: db.prepare('SELECT id, name FROM groups ORDER BY name COLLATE NOCASE').all()
         .map((g) => ({ ...g, members: db.prepare('SELECT user_id FROM group_members WHERE group_id = ?').all(g.id).map((r) => r.user_id) })),
       items: db.prepare('SELECT kind, name, audience FROM items WHERE deleted = 0').all().map((r) => ({ kind: r.kind, name: r.name, audience: parseAudience(r.audience) })),

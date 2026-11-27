@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="License" src="https://img.shields.io/badge/license-ISC-blue.svg">
-  <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg">
+  <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg">
   <img alt="Local first" src="https://img.shields.io/badge/data-100%25%20local-success.svg">
   <img alt="Clients" src="https://img.shields.io/badge/clients-Claude%20Code%20%7C%20Codex%20%7C%20Cursor-8a63d2.svg">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-lightgrey.svg">
@@ -237,7 +237,9 @@ The **Activity** and **Cerebro** project filters also list named projects.
 
 ### Requirements
 
-- Node.js 20 or newer
+- Node.js 22 or newer (`better-sqlite3` 13 requires it). With an older `node` first in `PATH`,
+  `npm install` stops with an engine error and the hooks report the version instead of crashing.
+  With nvm: `nvm install 22 && nvm alias default 22`, then open a new terminal
 - At least one of [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex)
   or [Cursor](https://cursor.com)
 - Optional: [Ollama](https://ollama.com) with `nomic-embed-text`, for semantic search
@@ -544,6 +546,15 @@ administrator reads them in the project's page (**Proyectos → project → En e
 Reportes de actividad**, filtered by member and period) and across projects in **Equipo**.
 Each member sees exactly what is reported about them in the same section of their project page.
 
+**Roles and presence.** The administrator changes anyone between **editor** and **lector** from the
+project's member list (**Proyectos → project → En el equipo**) or from **Equipo → Usuarios**; the
+person picks it up on their next sync. Both lists show who is **active now**, meaning a session
+of an agent is open, with which agent and in which team project. While someone works, their hooks
+tell the hub at most once a minute, from a separate process so the session is not slowed down. Only
+the agent's name and the team projects matching the working folder travel; work outside team
+projects is reported without a project name. The list refreshes every 30 seconds;
+`AGENTS_RAM_PRESENCE=0` turns the signal off on a PC.
+
 **Projects grow.** When the administrator clones another repo into the folder of a shared project,
 the next sync adds it to the team project as *required* (it can be switched to optional), and
 everyone else's sync tells them to clone it, with the exact command. The administrator can also
@@ -617,6 +628,7 @@ There is no config file. Environment variables:
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama endpoint |
 | `AGENTS_RAM_DISTILL_MODEL` | `qwen2.5:7b` | Ollama model that distils sessions into facts |
 | `AGENTS_RAM_DISTILL` | unset | `0` turns off distillation at session start |
+| `AGENTS_RAM_PRESENCE` | unset | `0` stops telling the team hub when an agent session is open |
 | `AGENTS_RAM_REPORT_SUMMARY` | unset | `0` leaves out the local-model summary in team activity reports |
 
 Tuning constants, as plain values in the code:

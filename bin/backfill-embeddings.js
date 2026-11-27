@@ -4,6 +4,7 @@
 //   node bin/backfill-embeddings.js              # todo lo pendiente
 //   node bin/backfill-embeddings.js --limit 300  # a lo sumo 300 (lo usa SessionStart)
 //   node bin/backfill-embeddings.js --quiet      # sin salida si no hay nada que decir
+require('../lib/node-check').requireNode();
 const fs = require('fs');
 const path = require('path');
 const { openDb, addEmbedding, missingEmbeddings, DB_DIR } = require('../lib/db');

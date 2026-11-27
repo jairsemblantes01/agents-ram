@@ -7,6 +7,7 @@
 //   node bin/tags.js set <nombre> <carpeta>…  reemplaza sus carpetas
 //   node bin/tags.js rm <nombre>              borra el proyecto con nombre (la memoria se queda)
 //   node bin/tags.js which [carpeta]          proyectos de una carpeta (por defecto, la actual)
+require('../lib/node-check').requireNode();
 const os = require('os');
 const path = require('path');
 const { openDb, listTags, setTag, deleteTag, tagsFor, listProjects } = require('../lib/db');

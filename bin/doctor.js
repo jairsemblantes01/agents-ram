@@ -5,6 +5,7 @@
 // salvo con --clear-errors, que únicamente vacía el log de errores.
 //   node bin/doctor.js
 //   node bin/doctor.js --clear-errors
+require('../lib/node-check').requireNode();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

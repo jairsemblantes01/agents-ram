@@ -2,6 +2,7 @@
 // Servidor MCP (stdio) de Agents RAM: la misma memoria para Claude Code,
 // Codex y Cursor. Sin SDK: MCP por stdio es JSON-RPC 2.0, un mensaje por
 // línea. stdout es solo del protocolo; cualquier diagnóstico va a stderr.
+require('../lib/node-check').requireNode();
 const readline = require('readline');
 const { openDb, addObservation, addEmbedding, hybridSearch, recentMeaningful } = require('../lib/db');
 const { embed } = require('../lib/embeddings');

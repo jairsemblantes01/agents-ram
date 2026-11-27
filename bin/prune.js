@@ -4,6 +4,7 @@
 //   node bin/prune.js --days 14       # otro umbral
 //   node bin/prune.js --apply         # borra de verdad
 //   node bin/prune.js --vectors       # solo los vectores de los tool_use (las filas se quedan)
+require('../lib/node-check').requireNode();
 const { openDb, pruneToolUse, pruneToolUseVectors, compactVectors } = require('../lib/db');
 
 const args = process.argv.slice(2);

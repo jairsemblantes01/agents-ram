@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+require('../lib/node-check').requireNode({ hook: true });
 const { openDb, addObservation, addEmbedding, hybridSearch, originLabel } = require('../lib/db');
 const { embed } = require('../lib/embeddings');
 const { summarizeUserPrompt, truncateMiddle, dedupeSimilar } = require('../lib/summarize');
+const { beat } = require('../lib/presence');
 const { readStdinJson, emitContext, canInject, allowPrompt, safeRun, CLIENT } = require('../lib/hook-io');
 
 const MIN_RELEVANT_RESULTS = 1;
@@ -16,6 +18,7 @@ safeRun(async () => {
   const input = readStdinJson();
   // Claude Code manda el texto en `prompt`; `user_input` queda por compatibilidad.
   const { session_id, cwd } = input;
+  beat({ client: CLIENT, cwd: cwd }); // presencia en el equipo (si hay)
   const user_input = input.prompt || input.user_input;
   if (!user_input) return;
 

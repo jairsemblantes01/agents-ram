@@ -4,6 +4,7 @@
 // embedding no contiene el texto original.
 //   node bin/scrub.js            # cuántas filas cambiarían
 //   node bin/scrub.js --apply    # las reescribe
+require('../lib/node-check').requireNode();
 const { openDb } = require('../lib/db');
 const { redactSecrets } = require('../lib/summarize');
 

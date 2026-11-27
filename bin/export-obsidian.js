@@ -3,6 +3,7 @@
 // una nota por sesión, una por proyecto, y enlaces entre sesiones parecidas.
 // Por defecto escribe en ~/agents-ram-vault, NO en tu bóveda Cerebro: esa la
 // mantiene Claude con su propio esquema y no debe mezclarse con memoria de máquina.
+require('../lib/node-check').requireNode();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

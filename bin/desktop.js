@@ -9,6 +9,7 @@
 //   node bin/desktop.js --dry-run   muestra qué archivos escribiría
 //   node bin/desktop.js --uninstall lo quita todo (la memoria y la biblioteca no se tocan)
 //   node bin/desktop.js --status    cómo está cada pieza
+require('../lib/node-check').requireNode();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
