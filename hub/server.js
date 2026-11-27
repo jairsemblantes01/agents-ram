@@ -1117,6 +1117,36 @@ async function route(req, res) {
     return send(res, 200, rows.map((r) => ({ ...r, data: JSON.parse(r.data) })));
   }
 
+  // Resumen del proyecto: historial de lo que se hizo (novedades del proyecto y
+  // actividad de cada integrante con agentes). El administrador ve lo de todos;
+  // los integrantes, lo de todos menos lo del administrador.
+  const hist = /^\/api\/projects\/(\d+)\/history$/.exec(p);
+  if (hist && m === 'GET') {
+    const pid = Number(hist[1]);
+    if (!visibleProjectIds(user).includes(pid)) return send(res, 404, { error: 'No existe ese proyecto' });
+    const isAdmin = user.role === 'admin';
+    const limit = Math.min(Number(url.searchParams.get('limit')) || 300, 1000);
+    const iso = (sql) => (String(sql).includes('T') ? sql : `${String(sql).replace(' ', 'T')}Z`);
+    const events = db.prepare(`SELECT e.id, e.at, e.type, e.summary, e.user_id, u.name AS user, u.role FROM events e LEFT JOIN users u ON u.id = e.user_id
+      WHERE e.project_id = ? ${isAdmin ? '' : "AND COALESCE(u.role, 'admin') != 'admin'"} ORDER BY e.id DESC LIMIT ?`).all(pid, limit)
+      .map((e) => ({ kind: 'event', type: e.type, at: iso(e.at), user: e.user || null, userId: e.user_id, text: e.summary }));
+    const reports = db.prepare(`SELECT r.period, r.key, r.started_at, r.ended_at, r.data, r.user_id, u.name AS user, u.role FROM reports r JOIN users u ON u.id = r.user_id
+      WHERE r.project_id = ? ${isAdmin ? '' : "AND u.role != 'admin'"} ORDER BY r.ended_at DESC LIMIT ?`).all(pid, limit)
+      .map((r) => {
+        const d = JSON.parse(r.data);
+        return {
+          kind: 'activity', at: iso(r.ended_at), startedAt: iso(r.started_at), period: r.period, user: r.user, userId: r.user_id,
+          summary: d.summary || null, sessions: d.sessions || 0, prompts: d.prompts || 0, clients: d.clients || [], pc: d.pc || null,
+          filesTotal: d.filesTotal || 0, commits: (d.commits || []).map((c) => ({ hash: c.hash, subject: c.subject, repo: c.repo })),
+          facts: d.facts || [],
+          // La lista de archivos, solo para el administrador.
+          ...(isAdmin ? { files: d.files || [] } : {}),
+        };
+      });
+    const items = [...events, ...reports].sort((x, y) => y.at.localeCompare(x.at)).slice(0, limit);
+    return send(res, 200, { project: db.prepare('SELECT name FROM projects WHERE id = ?').get(pid).name, items });
+  }
+
   // Documentos de los agentes de un proyecto: lista, contenido y cambios con versión.
   const docsRoute = /^\/api\/projects\/(\d+)\/docs(?:\/(file))?$/.exec(p);
   if (docsRoute) {

@@ -168,6 +168,7 @@ async function handleTeam(req, res, url) {
     }
     if (what === 'devices') return ok(await team.listDevices());
     if (what === 'account') return ok(await team.account());
+    if (what === 'history') return ok(await team.projectHistory(url.searchParams.get('project'), url.searchParams.get('limit')));
     if (what === 'user-items') return ok(await team.hubCall('GET', `/api/admin/user-items?${new URLSearchParams(Object.fromEntries(['user', 'project'].map((k) => [k, url.searchParams.get(k)]).filter(([, v]) => v)))}`));
     if (what === 'events') return ok(await team.events({ unseenOnly: url.searchParams.get('unseen') === '1' }));
     if (what === 'folder-candidates') return ok(team.folderCandidates(url.searchParams.get('project') || ''));

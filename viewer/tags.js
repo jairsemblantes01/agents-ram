@@ -849,12 +849,12 @@
   // Pestañas de la página del proyecto: Compartir si hay equipo; Miembros
   // (administrador) y Reportes si el proyecto se comparte; Carpetas siempre, al final.
   // Orden de preferencia: la primera disponible se abre al entrar.
-  const PTABS = ['share', 'members', 'items', 'reports', 'folders'];
-  state.ptab = 'share';
+  const PTABS = ['summary', 'share', 'members', 'items', 'reports', 'folders'];
+  state.ptab = 'summary';
   function applyPTab() {
     const inTeam = !!(state.team && state.current);
     const info = state.teamInfo;
-    const avail = { folders: true, share: inTeam, members: !!(info && info.shared && info.admin), items: !!(info && info.shared), reports: !!(info && info.shared) };
+    const avail = { folders: true, summary: !!(info && info.shared), share: inTeam, members: !!(info && info.shared && info.admin), items: !!(info && info.shared), reports: !!(info && info.shared) };
     // Mientras se consulta el equipo se conserva la pestaña elegida.
     const pending = inTeam && !info;
     if (!avail[state.ptab] && !pending) state.ptab = PTABS.find((k) => avail[k]);
@@ -872,9 +872,67 @@
     const box = $('#tag-team');
     box.classList.toggle('ptab-hidden', state.ptab === 'folders');
     box.querySelectorAll('[data-ppanel]').forEach((el) => { el.hidden = el.dataset.ppanel !== state.ptab; });
+    const sum = $('#tag-summary');
+    sum.hidden = state.ptab !== 'summary';
+    if (state.ptab === 'summary' && info && info.shared && sum.dataset.project !== String(info.projectId)) renderSummary(info.projectId, info.admin);
     const items = $('#tag-items');
     items.hidden = state.ptab !== 'items';
     if (state.ptab === 'items' && info && info.shared && items.dataset.project !== String(info.projectId)) renderItems(info.projectId);
+  }
+
+  // --- Resumen: historial de lo que se hizo en el proyecto ------------------------------
+  // Novedades del proyecto y actividad de cada integrante con agentes, por día.
+  const EVENT_ICON = { docs: 'file-text', notes: 'bookmark', repo: 'folder', folder: 'folder-open', share: 'settings', project: 'plus' };
+  const CLIENT_NAME = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode' };
+
+  async function renderSummary(pid, isAdmin) {
+    const box = $('#tag-summary');
+    box.dataset.project = String(pid);
+    box.innerHTML = '<p class="lib-hint">Cargando…</p>';
+    let data;
+    try { data = await teamApi('GET', `/history?project=${pid}`); } catch (e) { box.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; return; }
+    const people = [...new Set(data.items.map((x) => x.user).filter(Boolean))].sort();
+    state.sumFilter = state.sumFilter || { who: '', days: '30' };
+    const draw = () => {
+      const { who, days } = state.sumFilter;
+      const since = days ? Date.now() - Number(days) * 86400000 : 0;
+      const rows = data.items.filter((x) => (!who || x.user === who) && Date.parse(x.at) >= since);
+      const byDay = new Map();
+      for (const x of rows) {
+        const d = new Date(x.at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        if (!byDay.has(d)) byDay.set(d, []);
+        byDay.get(d).push(x);
+      }
+      const time = (x) => new Date(x.at).toLocaleTimeString([], { timeStyle: 'short' });
+      const entry = (x) => {
+        if (x.kind === 'event') {
+          return `<li class="sum-item"><span class="sum-ic">${ic(EVENT_ICON[x.type] || 'circle')}</span><div><span class="proj-muted">${esc(time(x))}</span> ${esc(x.text)}</div></li>`;
+        }
+        const head = `<b>${esc(x.user)}</b> trabajó con ${(x.clients || []).map((c) => CLIENT_NAME[c] || c).join(' y ') || 'agentes'}${x.period === 'session' ? ' (una sesión)' : ''}: ${x.prompts} pedido(s), ${x.filesTotal} archivo(s), ${x.commits.length} commit(s)${x.pc ? ` <span class="proj-muted">· PC ${esc(x.pc)}</span>` : ''}`;
+        const body = [
+          x.summary && x.summary.length ? `<ul>${x.summary.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '',
+          x.commits.length ? `<div class="sum-commits">${x.commits.map((c) => `<div><code>${esc(c.hash)}</code> ${esc(c.subject)} <span class="proj-muted">${esc(c.repo)}</span></div>`).join('')}</div>` : '',
+          x.facts && x.facts.length ? `<details><summary class="proj-muted">${x.facts.length} hecho(s)</summary><ul>${x.facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></details>` : '',
+          isAdmin && x.files && x.files.length ? `<details><summary class="proj-muted">Archivos (${x.filesTotal})</summary><ul class="rep-files">${x.files.map((f) => `<li><code>${esc(f.path)}</code></li>`).join('')}</ul></details>` : '',
+        ].join('');
+        return `<li class="sum-item act"><span class="sum-ic">${ic('activity')}</span><div><span class="proj-muted">${esc(time(x))}</span> ${head}${body}</div></li>`;
+      };
+      box.querySelector('.sum-list').innerHTML = byDay.size
+        ? [...byDay].map(([d, xs]) => `<h5 class="sum-day">${esc(d)}</h5><ul class="sum-ul">${xs.map(entry).join('')}</ul>`).join('')
+        : '<p class="lib-hint">Nada en ese periodo.</p>';
+    };
+    box.innerHTML = `<div class="team-card">
+        <h3>Resumen de «${esc(data.project)}»</h3>
+        <p class="lib-hint">Lo que se hizo en el proyecto: cambios en documentos, hechos y notas, repos y carpetas, y el trabajo de ${isAdmin ? 'cada integrante' : 'los integrantes'} con agentes (resumen del día y commits).</p>
+        <div class="team-row">
+          <select id="sum-who"><option value="">${isAdmin ? 'Todos' : 'Todos los integrantes'}</option>${people.map((u) => `<option ${state.sumFilter.who === u ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>
+          <select id="sum-days">${[['7', 'Últimos 7 días'], ['30', 'Últimos 30 días'], ['', 'Todo']].map(([v, l]) => `<option value="${v}" ${state.sumFilter.days === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        </div>
+        <div class="sum-list"></div>
+      </div>`;
+    $('#sum-who').addEventListener('change', (e) => { state.sumFilter.who = e.target.value; draw(); });
+    $('#sum-days').addEventListener('change', (e) => { state.sumFilter.days = e.target.value; draw(); });
+    draw();
   }
 
   // --- Tus skills y agentes de este proyecto ---------------------------------------
@@ -1064,7 +1122,7 @@
         <h3>${isAdmin ? 'Reportes de actividad' : 'Lo que se reporta de ti'}</h3>
         <p class="lib-hint">${isAdmin
     ? 'Lo que cada invitado hizo con agentes en este proyecto. Llegan cuando cada persona sincroniza.'
-    : 'Esto es lo que ve el administrador de tu trabajo en este proyecto. Se envía al sincronizar. Además ve cuándo tienes una sesión de agente abierta (qué agente y en qué proyecto del equipo, nada del contenido).'}</p>
+    : 'Esto es lo que ve el administrador de tu trabajo en este proyecto. Se envía al sincronizar. Además ve cuándo tienes una sesión de agente abierta (qué agente y en qué proyecto del equipo, nada del contenido). En el Resumen del proyecto, los demás integrantes ven el resumen de tu día y tus commits (no la lista de archivos).'}</p>
         <div class="team-row">
           ${isAdmin ? `<select id="tt-rep-user"><option value="">Todos los miembros</option>${(st.members || []).map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>` : ''}
           <select id="tt-rep-days"><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="">Todo</option></select>
@@ -1073,6 +1131,7 @@
       </div>`;
     state.teamInfo = { shared: true, admin: isAdmin, members: st.members || [], now: st.now, projectId: p.id };
     $('#tag-items').dataset.project = '';
+    $('#tag-summary').dataset.project = '';
     applyPTab();
     if (note) teamMsg(box.querySelector(`.team-card[data-ppanel="${state.ptab}"]`) || box.querySelector('.team-card'), note, 'good');
     wireTeam(st);
