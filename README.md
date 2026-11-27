@@ -596,6 +596,16 @@ current one. The administrator can remove someone's password without ever seeing
 person creates a new one after entering with a link. Login links last 15 minutes, 30 minutes, 1
 hour, 4 hours, 1 day or 7 days, chosen when creating them.
 
+**Team instructions for the agents.** In team projects, the agents are told how to work there:
+use the `orquestador-desarrollo` skill and its subagents for non-trivial changes, search the shared
+memory before asking, save decisions with `memory_save`, keep work documents in `.ai/`, and follow
+`herramientas-del-equipo`. Only skills and agents that exist in the library are mentioned. This is
+written as a delimited section into the `CLAUDE.md` and `AGENTS.md` files that already exist in the
+project folder or its repos; new files are never created, and the rest of the file is untouched. It
+is refreshed on every sync and removed when the PC leaves the team. The same text is injected when
+a session starts in a team project, so repos without those files get it too. Turn it off with
+`node bin/team.js instructions off` or `AGENTS_RAM_PROJECT_INSTRUCTIONS=0`.
+
 **Your skills and agents per project.** Each project page has a **Skills y agentes** tab for
 skills and agents that apply only to that project. They live on your PC, sync to your other PCs
 with **Sincronizar**, and are installed inside the project's repos for Claude Code

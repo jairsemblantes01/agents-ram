@@ -63,6 +63,7 @@ function printSync(r, log) {
   log(`Subido: ${r.pushed.items} cambio(s) de biblioteca, ${r.pushed.notes} hecho(s)/nota(s).`);
   log(`Recibido: ${r.pulled.items} cambio(s) de biblioteca, ${r.pulled.notes} hecho(s)/nota(s).`);
   for (const p of r.projects) log(`  📁 ${p.name}: ${p.found}/${p.repos} repos encontrados en este equipo${p.folders ? `, ${p.folders} carpeta(s) compartida(s)` : ''}`);
+  for (const f of r.instructions || []) log(`  ✓ instrucciones del equipo en ${f.replace(require('os').homedir(), '~')}`);
   for (const x of r.discovered || []) log(`  ✓ «${x.project}» ya estaba en este PC: se usa ${x.folder}${x.missing.length ? ` (falta clonar ahí: ${x.missing.join(', ')})` : ''}`);
   for (const x of r.addedRepos || []) log(`  + repo nuevo en «${x.project}»: ${x.path} ← ${x.slug}`);
   for (const x of r.newRequired || []) log(`  ! repo requerido nuevo en «${x.project}»: ${x.path} ← ${x.slug}\n      ${x.clone}`);
@@ -144,6 +145,13 @@ async function main(args) {
       log(`✓ Entraste como ${r.name} (${team.ROLE_LABEL[r.role]}) en «${team.status().hubName}».`);
       for (const p of r.found || []) log(`  📁 ${p.name} → ${p.folder}${p.foundNow ? '  (ya lo tenías: se usa esta carpeta)' : ''}${p.missing.length ? `  · falta: ${p.missing.map((m) => m.path).join(', ')}` : ''}`);
       return log('Ver lo que falta clonar: node bin/team.js guide');
+    }
+    case 'instructions': {
+      // Instrucciones del equipo en CLAUDE.md / AGENTS.md y al iniciar sesión: on | off.
+      if (a !== 'on' && a !== 'off') throw new Error('Usa: node bin/team.js instructions on | off');
+      team.setProjectInstructions(a === 'on');
+      if (a === 'on') { const r = await team.sync(); return log(`Encendidas. ${(r.instructions || []).length} archivo(s) actualizados; también se dicen al iniciar cada sesión en un proyecto del equipo.`); }
+      return log('Apagadas: se quitaron de los CLAUDE.md / AGENTS.md y ya no se dicen al iniciar sesión.');
     }
     case 'password': {
       // Crear o cambiar tu usuario y contraseña (para entrar desde otros PCs sin enlace).

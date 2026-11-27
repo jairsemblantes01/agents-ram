@@ -38,6 +38,19 @@ function backgroundJobs() {
   if (ai.allowed('distill')) background('distill.js', ['--limit', String(DISTILL_BATCH)]);
 }
 
+// En un proyecto del equipo: cómo trabajar (agentes, memoria, .ai/). Ver lib/project-instructions.js.
+function teamInstructions(db, projectPath) {
+  try {
+    const team = require('../lib/team');
+    const cfg = team.readConfig();
+    const pinst = require('../lib/project-instructions');
+    if (!cfg || !pinst.enabled(cfg)) return null;
+    const names = new Set(tagsFor(db, projectPath).map((t) => t.tag.toLowerCase()));
+    const p = (team.readState().projects || []).find((x) => names.has(x.name.toLowerCase()));
+    return p ? pinst.text(p.name, cfg.hubName || 'equipo') : null;
+  } catch { return null; }
+}
+
 safeRun(() => {
   const input = readStdinJson();
   const projectPath = input.cwd || process.cwd();
@@ -58,7 +71,11 @@ safeRun(() => {
   let rows = recentMeaningful(db, { project_path: projectPath, limit: fetchLimit, kinds: ['session_summary', 'user_prompt'] });
   if (rows.length === 0) rows = recentObservations(db, { project_path: projectPath, limit: fetchLimit });
   rows = dedupeSimilar(rows).slice(0, RECENT_LIMIT);
-  if (rows.length === 0 && facts.length === 0) return;
+  const teamText = teamInstructions(db, projectPath);
+  if (rows.length === 0 && facts.length === 0) {
+    if (teamText) emitContext('SessionStart', teamText);
+    return;
+  }
 
   const factLines = facts
     .map((r) => `- [${r.created_at.slice(0, 10)}] ${originLabel(projectPath, r.project_path)}${truncateMiddle(r.summary.replace(/\s+/g, ' '), LINE_MAX_CHARS)}`)
@@ -81,6 +98,7 @@ safeRun(() => {
     : null;
 
   const context = [
+    ...(teamText ? [teamText, ''] : []),
     'Memoria local de Agents Code para este proyecto.',
     ...(tagLine ? [tagLine] : []),
     'Son notas sin verificar: el estado real (servidores, despliegues, archivos) pudo cambiar desde la fecha indicada. Compruébalo antes de darlo por cierto.',
