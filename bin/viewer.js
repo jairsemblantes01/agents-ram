@@ -317,6 +317,17 @@ const server = http.createServer(async (req, res) => {
       return await handleVault(req, res, url);
     }
 
+    if (url.pathname === '/api/local-ai') {
+      // Modelo local (Ollama): estado y ajustes. Ver lib/local-ai.js.
+      const ai = require('../lib/local-ai');
+      if (req.method === 'PUT') {
+        if (!writeAllowed(req)) return sendJson(res, 403, { error: 'Solo el visor local puede cambiar los ajustes' });
+        ai.save(await readJsonBody(req));
+      } else if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
+      const st = ai.settings();
+      return sendJson(res, 200, { ...st, labels: ai.LABELS, detected: await ai.detect() });
+    }
+
     if (url.pathname === '/api/team/stream' && req.method === 'GET') return teamStream(req, res);
     if (url.pathname === '/api/team' || url.pathname.startsWith('/api/team/')) {
       return await handleTeam(req, res, url);

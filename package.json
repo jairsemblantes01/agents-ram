@@ -24,6 +24,7 @@
     "desktop": "node bin/desktop.js",
     "projects": "node bin/tags.js",
     "team": "node bin/team.js",
+    "local-ai": "node bin/local-ai.js",
     "tags": "node bin/tags.js"
   },
   "keywords": [],

@@ -803,3 +803,18 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 .bell-btn.live::after { content: ''; position: absolute; bottom: 4px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--user_prompt); }
+
+/* Ajustes */
+.settings-wrap { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+.settings-wrap h2 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.settings-wrap h3 { display: flex; align-items: center; gap: 8px; }
+.set-switch, .set-feature { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.set-switch input, .set-feature input { margin-top: 3px; accent-color: var(--accent); }
+.set-status { margin: 0; display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.set-features { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.set-features.off { opacity: .5; }
+.set-what { display: block; font-size: 12.5px; margin-top: 2px; }
+.set-feature .lib-chip code { font-size: 11px; }
+.set-switch input, .set-feature input { width: auto; flex: 0 0 auto; }
+.set-switch > span, .set-feature > span { flex: 1; min-width: 0; }
+.team-card label.set-switch, .team-card label.set-feature { flex-direction: row; font-size: 13px; color: var(--text); gap: 10px; }

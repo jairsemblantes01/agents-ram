@@ -32,6 +32,7 @@ function takeLock() {
 async function main() {
   const db = openDb();
   if (!db.vecEnabled) return say('sqlite-vec no está disponible, nada que hacer.');
+  if (!require('../lib/local-ai').allowed('embeddings')) return say('La búsqueda semántica está desactivada (node bin/local-ai.js para cambiarlo).');
   if (!takeLock()) return say('Ya hay otro backfill en curso.');
 
   try {

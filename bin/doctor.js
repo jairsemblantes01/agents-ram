@@ -12,7 +12,6 @@ const path = require('path');
 const { openDb, DB_PATH, overallStats } = require('../lib/db');
 const { embed, OLLAMA_BASE, MODEL } = require('../lib/embeddings');
 const { ERROR_LOG } = require('../lib/hook-io');
-const { env } = require('../lib/paths');
 
 const ROOT = path.join(__dirname, '..');
 const EVENTS = { SessionStart: 'session-start.js', UserPromptSubmit: 'user-prompt-submit.js', PostToolUse: 'post-tool-use.js', Stop: 'stop.js' };
@@ -21,6 +20,9 @@ const problems = [];
 const ok = (m) => console.log(`  ✓ ${m}`);
 const warn = (m) => { problems.push(m); console.log(`  ✗ ${m}`); };
 const title = (t) => console.log(`\n${t}`);
+// Informativo: no cuenta como problema (p. ej. Ollama, que es opcional).
+const info = (m) => console.log(`  · ${m}`);
+const ai = require('../lib/local-ai');
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf-8'));
@@ -152,6 +154,7 @@ function checkDb() {
   } else ok('Mensajes y respuestas guardándose en proporción');
 
   if (!db.vecEnabled) return warn('sqlite-vec no se pudo cargar: solo hay búsqueda por palabras');
+  if (!ai.allowed('embeddings')) return info('Búsqueda semántica apagada: no se revisan vectores');
   const cov = db.prepare(`
     SELECT COUNT(*) AS total, SUM(v.rowid IS NOT NULL) AS con
     FROM observations o LEFT JOIN observations_vec v ON v.rowid = o.id
@@ -167,9 +170,9 @@ function checkDb() {
 async function checkDistill() {
   title('Destilación de hechos');
   const { DISTILL_MODEL, ensureSchema } = require('../lib/distill');
-  if (env('DISTILL') === '0') return ok('Desactivada (AGENTS_RAM_DISTILL=0)');
+  if (!ai.allowed('distill')) return info('Apagada en este PC (node bin/local-ai.js on hechos para encenderla)');
   if (!(await require('../lib/distill').modelAvailable())) {
-    return warn(`Falta el modelo de destilación: ollama pull ${DISTILL_MODEL} (sin él no se generan hechos)`);
+    return info(`Opcional: sin el modelo ${DISTILL_MODEL} no se generan hechos. Instálalo (ollama pull ${DISTILL_MODEL}, ~4.7 GB) o apágalo: node bin/local-ai.js off hechos`);
   }
   const db = openDb();
   ensureSchema(db);
@@ -178,15 +181,19 @@ async function checkDistill() {
   ok(`${DISTILL_MODEL} disponible · ${facts} hechos de ${done} sesiones destiladas`);
 }
 
+// Ollama es opcional: que no esté no es un problema, solo se informa cómo
+// tenerlo o cómo apagarlo para que ni se intente.
 async function checkOllama() {
-  title('Ollama (búsqueda semántica)');
+  title('Modelo local · Ollama (opcional)');
+  if (!ai.settings().effective.enabled) return info('Apagado en este PC: búsqueda por palabras, sin hechos destilados (node bin/local-ai.js on para encenderlo)');
+  if (!ai.allowed('embeddings')) return info('Búsqueda semántica apagada (node bin/local-ai.js on busqueda)');
   try {
     const res = await fetch(`${OLLAMA_BASE}/api/tags`, { signal: AbortSignal.timeout(2000) });
     const tags = await res.json();
-    if (!tags.models?.some((m) => m.name.startsWith(MODEL))) return warn(`Falta el modelo: ollama pull ${MODEL}`);
+    if (!tags.models?.some((m) => m.name.startsWith(MODEL))) return info(`Ollama está, pero falta ${MODEL} (~275 MB): ollama pull ${MODEL}. O apaga la búsqueda semántica: node bin/local-ai.js off busqueda`);
     ok(`Ollama responde y tiene ${MODEL}`);
   } catch {
-    return warn(`Ollama no responde en ${OLLAMA_BASE} (la búsqueda cae a solo palabras)`);
+    return info(`Ollama no responde en ${OLLAMA_BASE}: la búsqueda es por palabras. Si este PC no lo va a usar: node bin/local-ai.js off`);
   }
   const t0 = Date.now();
   const v = await embed('prueba de latencia', { timeoutMs: 20000 });

@@ -242,7 +242,8 @@ The **Activity** and **Cerebro** project filters also list named projects.
   With nvm: `nvm install 22 && nvm alias default 22`, then open a new terminal
 - At least one of [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex)
   or [Cursor](https://cursor.com)
-- Optional: [Ollama](https://ollama.com) with `nomic-embed-text`, for semantic search
+- Optional: [Ollama](https://ollama.com) with `nomic-embed-text`, for semantic search. Easy to turn off on
+  PCs that can't run it (see step 3)
 
 ### 1. Get the code
 
@@ -347,6 +348,23 @@ Nothing else to configure. Agents RAM detects Ollama on `http://localhost:11434`
 it. Memory stored before Ollama was available gets its vectors filled in automatically in the
 background. Each model is optional on its own: without `qwen2.5:7b` there are no distilled facts,
 everything else works the same.
+
+**A PC that can't run it.** The local model is optional and easy to turn off, entirely or per
+feature. Turned off, Agents RAM never contacts Ollama: search is by keywords, and there are no
+distilled facts or report summaries.
+
+| Where | How |
+|---|---|
+| Dashboard | **⋯ → Ajustes → Modelo local (Ollama)**: one switch plus one per feature |
+| Terminal | `node bin/local-ai.js` (status), `off` / `on`, or per feature: `off hechos`, `on busqueda`, `off resumen` |
+| Installing | `node bin/install.js --no-local-ai` |
+| Environment | `AGENTS_RAM_LOCAL_AI=0` (wins over the saved setting) |
+
+Semantic search uses the light model (`nomic-embed-text`, about 275 MB). Distilled facts and report
+summaries use the heavy one (`qwen2.5:7b`, about 4.7 GB). On a slow PC, turning off just the heavy
+one (`node bin/local-ai.js off hechos`) keeps semantic search. The setting lives in
+`<DB_DIR>/local-ai.json`, and hooks, MCP, dashboard and commands all read it. `doctor.js` treats a
+missing Ollama as information, not as a problem.
 
 ### 4. Verify
 
@@ -628,6 +646,7 @@ There is no config file. Environment variables:
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama endpoint |
 | `AGENTS_RAM_DISTILL_MODEL` | `qwen2.5:7b` | Ollama model that distils sessions into facts |
 | `AGENTS_RAM_DISTILL` | unset | `0` turns off distillation at session start |
+| `AGENTS_RAM_LOCAL_AI` | unset | `0` turns off the local model (Ollama) entirely; also from **⋯ → Ajustes** or `node bin/local-ai.js off` |
 | `AGENTS_RAM_PRESENCE` | unset | `0` stops telling the team hub when an agent session is open |
 | `AGENTS_RAM_REPORT_SUMMARY` | unset | `0` leaves out the local-model summary in team activity reports |
 

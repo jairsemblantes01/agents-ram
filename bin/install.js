@@ -8,6 +8,8 @@
 //   node bin/install.js --uninstall        quita solo lo de Agents RAM
 //   node bin/install.js --join <enlace> --name "Tu nombre"
 //                                          instala, se une al equipo y muestra qué carpetas y repos tener
+//   node bin/install.js --no-local-ai      instala con el modelo local (Ollama) apagado,
+//                                          para PCs que no pueden correrlo
 require('../lib/node-check').requireNode();
 const fs = require('fs');
 const os = require('os');
@@ -24,13 +26,14 @@ const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
 const DIRS = { claude: '.claude', codex: '.codex', cursor: '.cursor' };
 
 function parseArgs(argv) {
-  const args = { client: null, dryRun: false, uninstall: false, join: null, name: null };
+  const args = { client: null, dryRun: false, uninstall: false, join: null, name: null, noLocalAi: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--client') args.client = argv[++i];
     else if (argv[i] === '--dry-run') args.dryRun = true;
     else if (argv[i] === '--uninstall') args.uninstall = true;
     else if (argv[i] === '--join') args.join = argv[++i];
     else if (argv[i] === '--name') args.name = argv[++i];
+    else if (argv[i] === '--no-local-ai' || argv[i] === '--sin-ollama') args.noLocalAi = true;
     else throw new Error(`Opción desconocida: ${argv[i]}`);
   }
   if (args.client && !CLIENTS.includes(args.client)) throw new Error(`--client debe ser ${CLIENTS.join(' | ')}`);
@@ -120,6 +123,32 @@ function run(args) {
   console.log(`\n${notes.join('\n')}`);
 }
 
+// Modelo local (Ollama): opcional. Se apaga con --no-local-ai; si no, se dice
+// qué hay en este PC y cómo apagarlo si no se va a usar.
+async function localAi(args) {
+  if (args.uninstall) return;
+  const ai = require('../lib/local-ai');
+  console.log('\nModelo local (Ollama, opcional)');
+  if (args.noLocalAi) {
+    if (!args.dryRun) ai.save({ enabled: false });
+    console.log('  ✓ apagado: búsqueda por palabras, sin hechos destilados ni resúmenes');
+    console.log('    Para encenderlo después: node bin/local-ai.js on (o en la vista: ⋯ → Ajustes)');
+    return;
+  }
+  if (!ai.settings().effective.enabled) {
+    console.log('  - apagado en este PC (node bin/local-ai.js on para encenderlo)');
+    return;
+  }
+  const d = await ai.detect();
+  if (!d.running) {
+    console.log(`  - Ollama no está o no responde (${d.url}): todo funciona con búsqueda por palabras`);
+    console.log('    Si este PC no lo va a usar: node bin/local-ai.js off (o vuelve a instalar con --no-local-ai)');
+    return;
+  }
+  console.log(`  ✓ Ollama responde · búsqueda semántica: ${d.installed.embeddings ? 'lista' : `falta ollama pull ${d.models.embeddings}`} · hechos: ${d.installed.distill ? 'listos' : `falta ollama pull ${d.models.distill} (~4.7 GB)`}`);
+  console.log('    Si el PC va lento con el modelo grande: node bin/local-ai.js off hechos');
+}
+
 // Unirse al equipo al final: así lo recibido se reparte con todo ya instalado.
 async function joinTeam(args) {
   if (!args.join || args.uninstall || args.dryRun) return;
@@ -139,6 +168,7 @@ async function joinTeam(args) {
   try {
     const args = parseArgs(process.argv.slice(2));
     run(args);
+    await localAi(args);
     await joinTeam(args);
   } catch (err) {
     console.error(err.message);

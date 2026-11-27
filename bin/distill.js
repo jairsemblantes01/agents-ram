@@ -40,6 +40,7 @@ function takeLock() {
 }
 
 async function main() {
+  if (!require('../lib/local-ai').allowed('distill')) return say('Los hechos destilados están desactivados (node bin/local-ai.js para cambiarlo).');
   if (!(await modelAvailable())) {
     return say(`El modelo ${DISTILL_MODEL} no está en Ollama. Instálalo con: ollama pull ${DISTILL_MODEL}`);
   }

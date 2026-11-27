@@ -31,9 +31,11 @@ function background(script, args) {
 // En segundo plano, sin bloquear el arranque de la sesión: calienta el modelo
 // de embeddings, completa los vectores pendientes y destila en hechos las
 // sesiones que ya terminaron (si el modelo de destilación está instalado).
+// Con el modelo local apagado (o esa función) no se lanza nada.
 function backgroundJobs() {
-  background('backfill-embeddings.js', ['--limit', String(BACKFILL_BATCH)]);
-  if (env('DISTILL') !== '0') background('distill.js', ['--limit', String(DISTILL_BATCH)]);
+  const ai = require('../lib/local-ai');
+  if (ai.allowed('embeddings')) background('backfill-embeddings.js', ['--limit', String(BACKFILL_BATCH)]);
+  if (ai.allowed('distill')) background('distill.js', ['--limit', String(DISTILL_BATCH)]);
 }
 
 safeRun(() => {
