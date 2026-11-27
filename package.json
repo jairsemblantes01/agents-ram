@@ -16,7 +16,7 @@
   },
   "scripts": {
     "viewer": "node bin/viewer.js",
-    "test": "node --test test/*.test.js",
+    "test": "AGENTS_RAM_CODE_TOOLS=0 node --test test/*.test.js",
     "export-obsidian": "node bin/export-obsidian.js",
     "install-clients": "node bin/install.js",
     "doctor": "node bin/doctor.js",

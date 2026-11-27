@@ -606,6 +606,20 @@ is refreshed on every sync and removed when the PC leaves the team. The same tex
 a session starts in a team project, so repos without those files get it too. Turn it off with
 `node bin/team.js instructions off` or `AGENTS_RAM_PROJECT_INSTRUCTIONS=0`.
 
+**graphify and codebase-memory-mcp in every team repo.** After each full sync, in the background,
+every repo of the team's projects on that PC is prepared:
+- If **codebase-memory-mcp** is installed, the repo is indexed when it is not indexed yet.
+- If **graphify** is installed, the code graph is created when missing (`graphify update`, no AI)
+  and its git hook is installed, so the graph rebuilds on every commit. `graphify-out/` goes to
+  `.git/info/exclude` and the merge rule graphify adds to `.gitattributes` is removed, so git shows
+  nothing new.
+
+The full graph, which adds docs and concepts, still needs `/graphify` in an agent session because
+it uses the model. Missing tools are never installed automatically: the sync summary, **Equipo →
+Proyectos** and `doctor.js` show the install commands. Run it now with `node bin/team.js code-tools`
+or the **Preparar grafo e índice** button. Turn it off with `node bin/team.js code-tools off` or
+`AGENTS_RAM_CODE_TOOLS=0`.
+
 **Your skills and agents per project.** Each project page has a **Skills y agentes** tab for
 skills and agents that apply only to that project. They live on your PC, sync to your other PCs
 with **Sincronizar**, and are installed inside the project's repos for Claude Code

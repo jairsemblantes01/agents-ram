@@ -146,6 +146,18 @@ async function main(args) {
       for (const p of r.found || []) log(`  📁 ${p.name} → ${p.folder}${p.foundNow ? '  (ya lo tenías: se usa esta carpeta)' : ''}${p.missing.length ? `  · falta: ${p.missing.map((m) => m.path).join(', ')}` : ''}`);
       return log('Ver lo que falta clonar: node bin/team.js guide');
     }
+    case 'code-tools': {
+      // graphify y codebase-memory-mcp en los repos de tus proyectos del equipo: on | off, o prepararlos ahora.
+      if (a === 'on' || a === 'off') { team.setCodeTools(a === 'on'); return log(a === 'on' ? 'Encendido: se preparan al sincronizar.' : 'Apagado: ya no se indexan ni se crean grafos al sincronizar.'); }
+      const ct = require('../lib/code-tools');
+      for (const m of ct.missing()) log(`Falta ${m.name}. Para instalarlo:\n  ${m.install.join('\n  ')}`);
+      const r = team.prepareCodeTools();
+      for (const [root, st] of Object.entries(r.repos)) {
+        log(`${st.project} · ${root.replace(require('os').homedir(), '~')}: índice ${r.tools['codebase-memory-mcp'] ? (st.indexed ? '✓' : '✗') : '—'} · grafo ${r.tools.graphify ? (st.graph ? '✓' : '✗') : '—'} · hook ${r.tools.graphify ? (st.hook ? '✓' : '✗') : '—'}`);
+        for (const e of st.errors) log(`   ! ${e}`);
+      }
+      return null;
+    }
     case 'instructions': {
       // Instrucciones del equipo en CLAUDE.md / AGENTS.md y al iniciar sesión: on | off.
       if (a !== 'on' && a !== 'off') throw new Error('Usa: node bin/team.js instructions on | off');

@@ -168,6 +168,7 @@ async function handleTeam(req, res, url) {
     }
     if (what === 'devices') return ok(await team.listDevices());
     if (what === 'account') return ok(await team.account());
+    if (what === 'code-tools') { const ct = require('../lib/code-tools'); return ok({ status: ct.readStatus(), missing: ct.missing(), enabled: ct.enabled(team.readConfig()) }); }
     if (what === 'history') return ok(await team.projectHistory(url.searchParams.get('project'), url.searchParams.get('limit')));
     if (what === 'user-items') return ok(await team.hubCall('GET', `/api/admin/user-items?${new URLSearchParams(Object.fromEntries(['user', 'project'].map((k) => [k, url.searchParams.get(k)]).filter(([, v]) => v)))}`));
     if (what === 'events') return ok(await team.events({ unseenOnly: url.searchParams.get('unseen') === '1' }));
@@ -184,6 +185,7 @@ async function handleTeam(req, res, url) {
   if (what === 'sync') return ok(await team.sync());
   // ¿Ya tienes el proyecto? Buscar sus repos en el PC, o indicar su carpeta.
   if (what === 'discover') return ok(team.discover());
+  if (what === 'code-tools') return ok(team.prepareCodeTools());
   if (what === 'locate-repo') return ok(team.locateRepo(body.project, body.path, body.folder || null));
   // Varios PCs con el mismo usuario.
   if (what === 'login') return ok(await team.login(body.link, { workspace: body.workspace || undefined }));

@@ -881,3 +881,4 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .sum-item ul { margin: 4px 0 0; padding-left: 18px; }
 .sum-commits { margin-top: 4px; font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; }
 #sum-who, #sum-days { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12.5px; }
+.team-pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; overflow: auto; margin: 4px 0; }

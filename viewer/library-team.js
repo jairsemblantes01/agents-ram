@@ -165,7 +165,9 @@
     const SOURCE = { chosen: 'elegida por ti o encontrada en este PC', local: 'la de tu proyecto local', team: 'sugerida por el equipo' };
     return `<div class="team-card"><h3>Tus proyectos y carpetas</h3>
       <p class="lib-hint"><b>¿Ya tienes los repos clonados?</b> No los vuelvas a clonar: <b>Buscar en este PC</b> los encuentra por su remoto de GitHub, o indica con <b>Cambiar carpeta</b> dónde está el proyecto entero. Solo hay que clonar lo que falte, dentro de esa carpeta.</p>
-      <div class="team-row"><button type="button" id="team-discover">${ic('folder-open')} Buscar en este PC</button><span class="team-msg lib-msg"></span></div>
+      <div class="team-row"><button type="button" id="team-discover">${ic('folder-open')} Buscar en este PC</button>
+        <button type="button" id="team-codetools" title="Indexar los repos en codebase-memory-mcp y crear su grafo con graphify (sin IA)">Preparar grafo e índice</button><span class="team-msg lib-msg"></span></div>
+      ${toolsNote()}
       ${guide.map((p) => `<div class="team-guide">
         <div class="team-row"><b>${ic('folder')} ${esc(p.name)}</b> <span class="proj-muted" title="${esc(SOURCE[p.folderSource] || '')}">${esc(short(p.folder))}</span> <span class="lib-chip ${p.repos.filter((x) => x.required && !x.root).length ? 'pending' : 'ok'}">${p.roots.length}/${p.repos.length} repos</span>
           <span class="proj-muted">sincronizado: ${esc(when(lastSync[p.id]))}</span>
@@ -182,6 +184,7 @@
         <p class="proj-muted team-guide-src">Carpeta ${esc(SOURCE[p.folderSource] || '')}.${p.repos.some((x) => !x.root) ? ' Si ya tienes lo que falta en otra parte, no lo clones: cambia la carpeta o búscalo en este PC.' : ''}</p>
         ${p.repos.map((r, i) => `<div class="team-guide-repo">
           <span>${r.root ? ic('check', 'ok') : r.required ? ic('x', 'bad') : ic('circle')} <code>${esc(r.path)}</code> <span class="proj-muted">${esc(r.slug)}</span> <span class="lib-tag ${r.required && !r.root ? 'bad' : ''}">${r.required ? 'requerido' : 'opcional'}</span></span>
+          ${r.root ? toolChips(r.root) : ''}
           ${r.root ? `<span class="proj-muted">${esc(short(r.root))}${r.manual ? ' · ruta elegida a mano' : ''}${r.manualMismatch ? ' · <b class="bad-text">su remoto no es este repo</b>' : ''}</span>` : copyable(`clone-${p.id}-${i}`, r.clone)}
           <button type="button" class="proj-link team-repo-path" data-name="${esc(p.name)}" data-path="${esc(r.path)}" data-cur="${esc(short(r.root || r.expected))}" data-manual="${r.manual ? 1 : ''}">Cambiar ruta</button>
         </div>`).join('')}
@@ -190,6 +193,20 @@
           <span class="proj-muted">${esc(short(f.target))}</span>
         </div>`).join('')}
       </div>`).join('')}</div>`;
+  }
+
+  // Grafo (graphify) e índice (codebase-memory-mcp) de cada repo.
+  function toolChips(root) {
+    const st = state.tools && state.tools.status;
+    const r = st && st.repos[root];
+    if (!st || !r) return '';
+    const chip = (on, label, tip) => `<span class="lib-tag ${on ? '' : 'bad'}" title="${esc(tip)}">${on ? '✓' : '✗'} ${label}</span>`;
+    return `${st.tools['codebase-memory-mcp'] ? chip(r.indexed, 'índice', 'codebase-memory-mcp') : ''} ${st.tools.graphify ? chip(r.graph, 'grafo', `graphify${r.hook ? ' · se actualiza en cada commit' : ''}`) : ''}`;
+  }
+  function toolsNote() {
+    const t = state.tools;
+    if (!t || !t.enabled) return '';
+    return (t.missing || []).map((m) => `<p class="lib-hint">Falta <b>${esc(m.name)}</b> en este PC (para el grafo y el índice de los repos). Para instalarlo:</p><pre class="team-pre">${esc(m.install.join('\n'))}</pre>`).join('');
   }
 
   function syncResult(r) {
@@ -209,6 +226,11 @@
     box.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
       const input = document.getElementById(b.dataset.copy);
       try { await navigator.clipboard.writeText(input.value); b.textContent = '¡Copiado!'; } catch { input.select(); }
+    }));
+    $('#team-codetools')?.addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/code-tools', {});
+      const repos = Object.values(r.repos);
+      await afterChange(`Listo: ${repos.filter((x) => x.indexed).length}/${repos.length} repos indexados, ${repos.filter((x) => x.graph).length}/${repos.length} con grafo.`);
     }));
     box.querySelectorAll('.team-open-project').forEach((b) => b.addEventListener('click', () => openProject(Number(b.dataset.id))));
     // ¿Ya tienes el proyecto? Buscar en el PC o indicar su carpeta.
@@ -612,11 +634,13 @@
     const t = await api('GET');
     state.armed = null;
     if (!t.connected) { state.view = null; renderDisconnected(); return; }
-    const [guide, admin, tags] = await Promise.all([
+    const [guide, admin, tags, tools] = await Promise.all([
       api('GET', '/guide'),
       t.role === 'admin' ? api('GET', '/admin').catch((e) => ({ error: e.message })) : null,
       t.role === 'admin' && !(state.view && state.view.project) ? fetch('/api/tags').then((r) => r.json()).then((d) => d.tags) : [],
+      api('GET', '/code-tools').catch(() => null),
     ]);
+    state.tools = tools;
     const a = admin && !admin.error ? admin : null;
     if (state.view && state.view.project) {
       let d;

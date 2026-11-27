@@ -181,6 +181,23 @@ async function checkDistill() {
   ok(`${DISTILL_MODEL} disponible · ${facts} hechos de ${done} sesiones destiladas`);
 }
 
+// graphify y codebase-memory-mcp en los repos del equipo (opcionales: se informa).
+function checkCodeTools() {
+  const team = require('../lib/team');
+  if (!team.readConfig()) return;
+  title('Herramientas de código · graphify y codebase-memory-mcp');
+  const ct = require('../lib/code-tools');
+  if (!ct.enabled(team.readConfig())) return info('Apagadas en este PC (node bin/team.js code-tools on)');
+  for (const m of ct.missing()) info(`Falta ${m.name}. Para instalarlo: ${m.install.filter((l) => !l.startsWith('#')).map((l) => l.split('#')[0].trim()).join(' && ')}`);
+  const st = ct.readStatus();
+  if (!st) return info('Todavía no se prepararon los repos: se hace al sincronizar (o node bin/team.js code-tools)');
+  const repos = Object.values(st.repos);
+  const ok_ = (k) => repos.filter((r) => r[k]).length;
+  if (st.tools['codebase-memory-mcp']) ok(`Repos indexados: ${ok_('indexed')}/${repos.length}`);
+  if (st.tools.graphify) ok(`Repos con grafo: ${ok_('graph')}/${repos.length} · con hook de git: ${ok_('hook')}/${repos.length}`);
+  for (const r of repos) for (const e of r.errors) info(`${r.project}: ${e}`);
+}
+
 // Ollama es opcional: que no esté no es un problema, solo se informa cómo
 // tenerlo o cómo apagarlo para que ni se intente.
 async function checkOllama() {
@@ -248,6 +265,7 @@ function clearErrors() {
   checkDb();
   await checkOllama();
   await checkDistill();
+  checkCodeTools();
   checkErrors();
   console.log(problems.length ? `\n${problems.length} problema(s) por revisar.` : '\nTodo en orden.');
   process.exit(problems.length ? 1 : 0);
