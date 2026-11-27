@@ -235,7 +235,7 @@
       .map((e) => (e.na === n ? e.nb : e.na))
       .slice(0, 6);
     detail.hidden = false;
-    detail.innerHTML = `<button class="close" aria-label="Cerrar">×</button>
+    detail.innerHTML = `<button class="close" aria-label="Cerrar">${ic('x')}</button>
       <h3>${esc(n.project)} · ${kindLabel(n)}</h3>
       <div class="meta">${n.t.slice(0, 16)} · ${n.deg} conexiones · sesión ${esc(n.session.slice(0, 8))}${n.source ? ' · ' + esc(n.source) : ''}</div>
       ${esc(n.text)}
@@ -267,7 +267,8 @@
     const params = new URLSearchParams(extra);
     const project = $('#project-select').value;
     const source = $('#source-select').value;
-    if (project) params.set('project', project);
+    if (project.startsWith('tag:')) params.set('tag', project.slice(4));
+    else if (project) params.set('project', project);
     if (source) params.set('source', source);
     return params;
   }

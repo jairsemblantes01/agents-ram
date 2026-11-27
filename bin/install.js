@@ -6,6 +6,8 @@
 //   node bin/install.js --client cursor    solo uno (claude | codex | cursor)
 //   node bin/install.js --dry-run          muestra qué haría, sin escribir
 //   node bin/install.js --uninstall        quita solo lo de Agents RAM
+//   node bin/install.js --join <enlace> --name "Tu nombre"
+//                                          instala, se une al equipo y muestra qué carpetas y repos tener
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -14,20 +16,24 @@ const {
   MCP_NAME, MCP_SERVER, hooksFile, withHooks, withoutHooks, withCursorMcp, withCodexMcp,
   readText, readJsonFile, writeFile,
 } = require('../lib/install');
+const { sync, unsync, libraryDir } = require('../lib/library');
 
 const CLIENTS = ['claude', 'codex', 'cursor'];
 const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
 const DIRS = { claude: '.claude', codex: '.codex', cursor: '.cursor' };
 
 function parseArgs(argv) {
-  const args = { client: null, dryRun: false, uninstall: false };
+  const args = { client: null, dryRun: false, uninstall: false, join: null, name: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--client') args.client = argv[++i];
     else if (argv[i] === '--dry-run') args.dryRun = true;
     else if (argv[i] === '--uninstall') args.uninstall = true;
+    else if (argv[i] === '--join') args.join = argv[++i];
+    else if (argv[i] === '--name') args.name = argv[++i];
     else throw new Error(`Opción desconocida: ${argv[i]}`);
   }
   if (args.client && !CLIENTS.includes(args.client)) throw new Error(`--client debe ser ${CLIENTS.join(' | ')}`);
+  if (args.join && !args.name) throw new Error('Con --join, indica también tu nombre: --name "Tu nombre"');
   return args;
 }
 
@@ -81,6 +87,18 @@ function installClaudeMcp({ dryRun, uninstall }) {
   console.log(`  ✓ MCP ${uninstall ? 'quitado' : 'registrado'} (claude mcp, alcance user)`);
 }
 
+// Skills y agentes de la biblioteca global (bin/library.js). Sin --client: todos.
+function installLibrary({ dryRun, uninstall, client }) {
+  const report = uninstall ? unsync({ dryRun }) : sync({ dryRun });
+  const mine = report.filter((r) => !client || r.clients.includes(client) || r.status === 'remove');
+  const changed = mine.filter((r) => r.status !== 'ok' && r.status !== 'conflict');
+  const conflicts = mine.filter((r) => r.status === 'conflict');
+  console.log(`\nBiblioteca de skills y agentes (${short(libraryDir())})`);
+  if (!changed.length && !conflicts.length) console.log(`  - ${mine.length ? 'todo al día' : 'vacía'}`);
+  if (changed.length) console.log(`  ✓ ${changed.length} enlace(s)/archivo(s) ${uninstall ? 'quitados' : 'creados o actualizados'}`);
+  conflicts.forEach((r) => console.log(`  ! ${r.name}: ${r.detail} (${short(r.path)})`));
+}
+
 function run(args) {
   // Sin --client: Claude Code siempre, Codex y Cursor solo si están instalados.
   const targets = args.client ? [args.client] : CLIENTS.filter((c) => c === 'claude' || fs.existsSync(path.join(home, DIRS[c])));
@@ -90,15 +108,35 @@ function run(args) {
     installHooks(client, args);
     ({ claude: installClaudeMcp, codex: installCodexMcp, cursor: installCursorMcp })[client](args);
   }
+  installLibrary(args);
   const notes = [];
   if (targets.includes('codex') && !args.uninstall) notes.push('Codex: ejecuta /hooks una vez para aprobar los hooks nuevos.');
   notes.push('Reinicia los clientes para que carguen los cambios. `node bin/doctor.js` revisa que todo quedó bien.');
   console.log(`\n${notes.join('\n')}`);
 }
 
-try {
-  run(parseArgs(process.argv.slice(2)));
-} catch (err) {
-  console.error(err.message);
-  process.exit(1);
+// Unirse al equipo al final: así lo recibido se reparte con todo ya instalado.
+async function joinTeam(args) {
+  if (!args.join || args.uninstall || args.dryRun) return;
+  const team = require('../lib/team');
+  console.log('\nEquipo');
+  const r = await team.join(args.join, args.name);
+  console.log(`  ✓ te uniste a «${team.status().hubName}» como ${team.ROLE_LABEL[r.role]}`);
+  console.log(`  Carpeta del equipo: ${r.workspace}`);
+  for (const p of r.guide) {
+    console.log(`  📁 ${p.name} → ${p.folder}`);
+    for (const repo of p.repos) console.log(`     ${repo.root ? '✓' : '✗'} ${repo.path}  ${repo.root ? repo.slug : repo.clone}`);
+  }
+  console.log('  Clona lo que falte y sincroniza cuando quieras: node bin/team.js sync (o el visor: Biblioteca → 👥 Equipo)');
 }
+
+(async () => {
+  try {
+    const args = parseArgs(process.argv.slice(2));
+    run(args);
+    await joinTeam(args);
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+})();

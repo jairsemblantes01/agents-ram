@@ -44,22 +44,47 @@ function renderItems(rows, { append = false } = {}) {
         <span>${fmtTime(r.created_at)}</span>
       </div>
       <div class="item-summary">${escapeHtml(r.summary)}</div>
-      ${state.project ? '' : `<div class="item-project">${escapeHtml(r.project_path)}</div>`}
+      ${state.project && !tagOf(state.project) ? '' : `<div class="item-project">${escapeHtml(r.project_path)}</div>`}
     `;
     li.addEventListener('click', () => li.classList.toggle('expanded'));
     feed.appendChild(li);
   }
 }
 
+// Selector de proyecto: primero los proyectos con nombre (value "tag:<nombre>"),
+// luego cada carpeta con los suyos al lado. Se rehace cuando cambian.
 async function loadProjects() {
-  const rows = await fetch('/api/projects').then((r) => r.json());
+  const [rows, tagData] = await Promise.all([
+    fetch('/api/projects').then((r) => r.json()),
+    fetch('/api/tags').then((r) => r.json()),
+  ]);
+  const keep = projectSelect.value;
+  projectSelect.innerHTML = '<option value="">Todos los proyectos</option>';
+  if (tagData.tags.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Proyectos';
+    for (const t of tagData.tags) {
+      const opt = document.createElement('option');
+      opt.value = `tag:${t.tag}`;
+      opt.textContent = `Proyecto: ${t.tag} (${t.total})`;
+      group.appendChild(opt);
+    }
+    projectSelect.appendChild(group);
+  }
+  const group = document.createElement('optgroup');
+  group.label = 'Carpetas';
   for (const p of rows) {
     const opt = document.createElement('option');
     opt.value = p.project_path;
-    opt.textContent = `${p.project_path} (${p.count})`;
-    projectSelect.appendChild(opt);
+    opt.textContent = `${p.project_path} (${p.count})${p.tags.length ? ` · proyecto ${p.tags.join(', ')}` : ''}`;
+    group.appendChild(opt);
   }
+  projectSelect.appendChild(group);
+  // Si lo elegido ya no existe (p. ej. un proyecto borrado), vuelve a "Todos".
+  projectSelect.value = [...projectSelect.options].some((o) => o.value === keep) ? keep : '';
+  if (projectSelect.value !== keep) projectSelect.dispatchEvent(new Event('change'));
 }
+window.AgentsApp = { reloadProjects: loadProjects };
 
 async function loadSources() {
   const rows = await fetch('/api/sources').then((r) => r.json());
@@ -74,9 +99,12 @@ async function loadSources() {
 }
 
 // Proyecto y cliente seleccionados, para cualquier llamada a la API.
+const tagOf = (v) => (v && v.startsWith('tag:') ? v.slice(4) : null);
+
 function filterParams(extra = {}) {
   const params = new URLSearchParams(extra);
-  if (state.project) params.set('project', state.project);
+  if (tagOf(state.project)) params.set('tag', tagOf(state.project));
+  else if (state.project) params.set('project', state.project);
   if (state.source) params.set('source', state.source);
   return params;
 }
@@ -145,11 +173,11 @@ async function loadStats() {
   const badges = document.createElement('div');
   badges.className = 'stat-badges';
   badges.innerHTML = `
-    <div class="badge badge-disk">💾 memoria total usada: <b>${formatBytes(stats.diskBytes)}</b></div>
+    <div class="badge badge-disk">${ic('hard-drive')} memoria total usada: <b>${formatBytes(stats.diskBytes)}</b></div>
     <div class="badge"><b>${stats.total}</b> observaciones</div>
     ${stats.byKind.map((k) => `<div class="badge"><span class="dot" style="background:${KIND_COLORS[k.kind] || '#888'}"></span> ${KIND_LABELS[k.kind] || k.kind} <b>${k.count}</b></div>`).join('')}
     ${stats.bySource.length > 1 ? stats.bySource.map((s) => `<div class="badge">${escapeHtml(sourceLabel(s.source))} <b>${s.count}</b></div>`).join('') : ''}
-    <div class="badge">${stats.vecEnabled ? '🟢 búsqueda semántica activa' : '⚪ solo búsqueda por palabra clave'}</div>
+    <div class="badge">${stats.vecEnabled ? `${ic('circle-check', 'ok')} búsqueda semántica activa` : `${ic('circle')} solo búsqueda por palabra clave`}</div>
   `;
 
   statsEl.appendChild(badges);
@@ -161,7 +189,8 @@ async function loadFeed({ append = false } = {}) {
   const rows = await fetch(`/api/observations?${filterParams({ limit: state.pageSize, offset })}`).then((r) => r.json());
   renderItems(rows, { append });
   loadMoreBtn.hidden = rows.length < state.pageSize;
-  statusEl.textContent = append ? '' : `Mostrando actividad reciente${state.project ? ' de ' + state.project : ' (todos los proyectos)'}${state.source ? ' · ' + sourceLabel(state.source) : ''}.`;
+  const where = tagOf(state.project) ? ` del proyecto ${tagOf(state.project)}` : state.project ? ` de ${state.project}` : ' (todos los proyectos)';
+  statusEl.textContent = append ? '' : `Mostrando actividad reciente${where}${state.source ? ' · ' + sourceLabel(state.source) : ''}.`;
 }
 
 async function runSearch(query) {

@@ -288,3 +288,39 @@ test('compactVectors conserva los vectores vivos y la búsqueda sigue funcionand
   assert.strictEqual(compactVectors(db), before);
   assert.ok(semanticSearchRaw(db, v, { limit: 5 }).some((r) => r.id === a));
 });
+
+test('etiquetas: carpetas hermanas comparten memoria solo si una etiqueta las une', async () => {
+  const { setTag, listTags, tagsFor, deleteTag, overallStats } = require('../lib/db');
+  const db = openDb();
+  const app = P('miapp-tag', 'app');
+  const api = P('miapp-tag', 'api');
+  const otro = P('otro-tag');
+  addObservation(db, { session_id: 't1', project_path: api, kind: 'note', summary: 'El endpoint de salud del api responde en /healthz' });
+  addObservation(db, { session_id: 't2', project_path: otro, kind: 'note', summary: 'El endpoint de salud del otro responde en /ping' });
+
+  const textOf = (rows) => rows.map((r) => r.summary).join(' | ');
+  assert.doesNotMatch(textOf(recentMeaningful(db, { project_path: app, kinds: ['note'] })), /healthz/, 'sin etiqueta, app no ve a su hermana api');
+
+  setTag(db, { tag: 'Mi App', roots: [P('miapp-tag')] });
+  assert.match(textOf(recentMeaningful(db, { project_path: app, kinds: ['note'] })), /healthz/);
+  assert.doesNotMatch(textOf(recentMeaningful(db, { project_path: app, kinds: ['note'] })), /ping/);
+  const hits = await hybridSearch(db, { query: 'endpoint salud responde', project_path: app, vector: null });
+  assert.ok(hits.some((h) => h.project_path === api) && !hits.some((h) => h.project_path === otro));
+  assert.deepStrictEqual(tagsFor(db, api).map((t) => t.tag), ['Mi App']);
+  assert.strictEqual(overallStats(db, { tag: 'Mi App' }).total, 1);
+
+  // Una etiqueta también puede unir carpetas que no están juntas.
+  setTag(db, { tag: 'Mi App', roots: [P('miapp-tag'), otro], previous: 'Mi App' });
+  assert.match(textOf(recentMeaningful(db, { project_path: app, kinds: ['note'] })), /ping/);
+
+  assert.throws(() => setTag(db, { tag: 'Mi App', roots: [otro] }), /Ya existe/);
+  assert.throws(() => setTag(db, { tag: 'casa', roots: [HOME] }), /home/);
+  assert.throws(() => setTag(db, { tag: 'raíz', roots: ['/'] }), /home/);
+  assert.throws(() => setTag(db, { tag: 'rel', roots: ['proyectos/x'] }), /absoluta/);
+  assert.throws(() => setTag(db, { tag: '', roots: [otro] }), /no válido/);
+
+  setTag(db, { tag: 'Renombrada', roots: [P('miapp-tag')], previous: 'Mi App' });
+  assert.deepStrictEqual(listTags(db).map((t) => t.tag), ['Renombrada']);
+  assert.ok(deleteTag(db, 'Renombrada'));
+  assert.doesNotMatch(textOf(recentMeaningful(db, { project_path: app, kinds: ['note'] })), /healthz/);
+});

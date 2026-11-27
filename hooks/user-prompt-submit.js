@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { openDb, addObservation, addEmbedding, hybridSearch } = require('../lib/db');
+const { openDb, addObservation, addEmbedding, hybridSearch, originLabel } = require('../lib/db');
 const { embed } = require('../lib/embeddings');
 const { summarizeUserPrompt, truncateMiddle, dedupeSimilar } = require('../lib/summarize');
 const { readStdinJson, emitContext, canInject, allowPrompt, safeRun, CLIENT } = require('../lib/hook-io');
@@ -54,7 +54,7 @@ safeRun(async () => {
 
   const context = [
     'Memoria relevante encontrada (sesiones anteriores) para este mensaje:',
-    ...hits.map((r) => `- (${r.created_at}) ${truncateMiddle(r.summary, LINE_MAX_CHARS)}`),
+    ...hits.map((r) => `- (${r.created_at}) ${originLabel(projectPath, r.project_path)}${truncateMiddle(r.summary, LINE_MAX_CHARS)}`),
   ].join('\n');
 
   emitContext('UserPromptSubmit', context);

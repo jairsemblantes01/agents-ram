@@ -1,0 +1,4 @@
+{$HUB_DOMAIN} {
+	encode gzip
+	reverse_proxy hub:8787
+}

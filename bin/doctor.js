@@ -83,6 +83,47 @@ function checkMcp() {
   }
 }
 
+// Skills y agentes globales: lo pendiente se arregla con `node bin/library.js sync`.
+function checkLibrary() {
+  const lib = require('../lib/library');
+  title(`Biblioteca de skills y agentes (${lib.libraryDir().replace(os.homedir(), '~')})`);
+  const all = lib.listLibrary();
+  if (!all.skills.length && !all.agents.length) return console.log('  - vacía (opcional; se edita en el visor, pestaña Biblioteca)');
+  all.skills.concat(all.agents).filter((i) => i.error).forEach((i) => warn(`${i.name}: ${i.error}`));
+  const report = lib.sync({ dryRun: true });
+  const pending = report.filter((r) => r.status === 'create' || r.status === 'update' || r.status === 'remove');
+  report.filter((r) => r.status === 'conflict').forEach((r) => warn(`${r.name}: ${r.detail} (${r.path.replace(os.homedir(), '~')})`));
+  if (pending.length) warn(`${pending.length} cambio(s) sin repartir: node bin/library.js sync`);
+  else ok(`${all.skills.length} skill(s) y ${all.agents.length} agente(s) repartidos`);
+}
+
+// Equipo (bin/team.js): opcional.
+function checkTeam() {
+  const t = require('../lib/team').status();
+  if (!t.connected) return;
+  title(`Equipo «${t.hubName}» (${t.name}, ${t.roleLabel})`);
+  if (t.lastError) warn(`Último error con el hub: ${t.lastError}`);
+  else ok(`Última sincronización: ${t.lastSync || 'nunca'}`);
+  if (t.pending.length) console.log(`  - ${t.pending.length} cambio(s) de biblioteca sin subir: node bin/team.js sync`);
+  if (t.conflicts.length) warn(`Conflictos sin resolver: ${t.conflicts.join(', ')}`);
+}
+
+// App de escritorio (bin/desktop.js): opcional, solo Linux.
+function checkDesktop() {
+  const unit = path.join(os.homedir(), '.config', 'systemd', 'user', 'agents-ram-viewer.service');
+  if (process.platform !== 'linux' || !fs.existsSync(unit)) return;
+  title('App de escritorio');
+  const { spawnSync } = require('child_process');
+  const sc = (...a) => spawnSync('systemctl', ['--user', ...a], { encoding: 'utf-8' }).stdout.trim();
+  sc('is-active', 'agents-ram-viewer.service') === 'active'
+    ? ok('La vista corre como servicio')
+    : warn('El servicio de la vista no está activo: systemctl --user start agents-ram-viewer');
+  if (sc('is-enabled', 'agents-ram-viewer.service') !== 'enabled') console.log('  - no arranca con la sesión (se activa desde el icono de la barra)');
+  spawnSync('busctl', ['--user', 'status', 'io.github.agentsram.Tray']).status === 0
+    ? ok('Icono en la barra superior')
+    : console.log('  - el icono de la barra no está corriendo (se abre con "Agents RAM" en el menú de aplicaciones)');
+}
+
 function checkDb() {
   title('Base de datos');
   if (!fs.existsSync(DB_PATH)) return warn(`No existe ${DB_PATH}`);
@@ -193,6 +234,9 @@ function clearErrors() {
   console.log('Agents RAM · diagnóstico');
   checkHooks();
   checkMcp();
+  checkLibrary();
+  checkTeam();
+  checkDesktop();
   checkDb();
   await checkOllama();
   await checkDistill();

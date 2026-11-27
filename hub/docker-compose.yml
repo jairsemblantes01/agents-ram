@@ -1,0 +1,29 @@
+# Hub + Caddy (HTTPS automático con Let's Encrypt).
+# 1. Apunta un dominio (p. ej. agents.tudominio.com) a la IP del servidor.
+# 2. Copia .env.example a .env y pon ese dominio.
+# 3. docker compose up -d && docker compose logs hub   (ahí sale la clave de administrador)
+services:
+  hub:
+    build: .
+    restart: unless-stopped
+    environment:
+      HUB_PUBLIC_URL: https://${HUB_DOMAIN}
+      HUB_NAME: ${HUB_NAME:-Agents RAM}
+    volumes:
+      - hub-data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      HUB_DOMAIN: ${HUB_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - hub
+volumes:
+  hub-data:
+  caddy-data:

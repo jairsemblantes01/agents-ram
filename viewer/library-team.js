@@ -1,0 +1,563 @@
+// Panel "Equipo" de la Biblioteca. El hub es la casa del equipo: biblioteca,
+// proyectos (nombre + repos de GitHub), usuarios con rol, hechos y notas. Aquí
+// se sincroniza a mano, se resuelven conflictos, se ve qué carpetas y repos
+// tener, y el administrador gestiona proyectos, accesos, invitaciones,
+// novedades y respaldo. Las claves nunca llegan al navegador.
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const L = () => window.AgentsLib;
+  const box = $('#lib-team');
+  const ROLE = { admin: 'administrador', editor: 'editor', viewer: 'lector' };
+  const state = { lastInvite: null, recoveryCode: null, armed: null, lastSync: null, view: null };
+
+  async function api(method, path = '', body) {
+    const res = await fetch(`/api/team${path}`, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+    return data;
+  }
+
+  const when = (iso) => (iso ? new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`).toLocaleString() : 'nunca');
+  const home = () => (L().state.data.clients.find((c) => c.id === 'claude')?.skillsDir || '').replace(/\/\.claude\/skills$/, '');
+  const short = (p) => (home() && p && p.startsWith(home()) ? `~${p.slice(home().length)}` : p);
+
+  function msg(el, text, tone = '') {
+    const m = (el && el.querySelector('.team-msg')) || box.querySelector('.team-msg');
+    if (!m) return;
+    m.textContent = text;
+    m.className = `team-msg lib-msg ${tone}`;
+  }
+
+  function armed(key, button, label) {
+    if (state.armed === key) { state.armed = null; return true; }
+    state.armed = key;
+    button.textContent = label;
+    return false;
+  }
+
+  async function busy(button, fn) {
+    const card = button.closest('.team-card') || box;
+    button.disabled = true;
+    try { await fn(); } catch (e) { msg(card, e.message, 'bad'); } finally { button.disabled = false; }
+  }
+
+  const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  const copyable = (id, value, mono = true) => `<div class="team-link"><input id="${id}" type="text" readonly value="${esc(value)}" class="${mono ? 'mono' : ''}"><button type="button" data-copy="${id}">Copiar</button></div>`;
+
+  // --- Sin equipo ---------------------------------------------------------------------------
+
+  function renderDisconnected() {
+    box.innerHTML = `
+      <h2>${ic('users')} Equipo</h2>
+      <p class="lib-hint">El servidor del equipo (hub) guarda la biblioteca, los proyectos con sus repos de GitHub, los usuarios y los hechos y notas de cada proyecto. Cada persona sincroniza cuando quiere.</p>
+      <div class="team-grid three">
+        <div class="team-card">
+          <h3>Soy el administrador</h3>
+          <p class="lib-hint">Pega la dirección del hub y la clave que mostró al arrancar. Tu biblioteca personal pasará al equipo (queda un respaldo).</p>
+          <label>Dirección del hub<input id="team-hub" type="url" placeholder="https://agents.tudominio.com" autocomplete="off" spellcheck="false"></label>
+          <label>Clave de administrador<input id="team-token" type="password" placeholder="arh_admin_…" autocomplete="off"></label>
+          <button id="team-connect" type="button" class="primary">Conectar</button>
+          <p class="team-msg lib-msg"></p>
+        </div>
+        <div class="team-card">
+          <h3>Recuperar el administrador</h3>
+          <p class="lib-hint">¿Se dañó tu PC? Con el código de recuperación vuelves a ser administrador aquí y recibes todo del hub.</p>
+          <label>Dirección del hub<input id="team-rhub" type="url" placeholder="https://agents.tudominio.com" autocomplete="off" spellcheck="false"></label>
+          <label>Código de recuperación<input id="team-rcode" type="password" placeholder="arh_rec_…" autocomplete="off"></label>
+          <button id="team-restore" type="button">Recuperar</button>
+          <p class="team-msg lib-msg"></p>
+        </div>
+        <div class="team-card">
+          <h3>Me invitaron</h3>
+          <p class="lib-hint">Pega el enlace del administrador. Te diremos qué carpetas crear y qué repos clonar.</p>
+          <label>Enlace de invitación<input id="team-link" type="url" placeholder="https://…/i/…" autocomplete="off" spellcheck="false"></label>
+          <label>Tu nombre<input id="team-name" type="text" placeholder="Así te verá el administrador" maxlength="60"></label>
+          <label>Carpeta del equipo (opcional)<input id="team-dir" type="text" placeholder="~/nombre-del-equipo" spellcheck="false"></label>
+          <button id="team-join" type="button" class="primary">Unirme</button>
+          <p class="team-msg lib-msg"></p>
+        </div>
+      </div>`;
+    $('#team-connect').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/connect', { hub: $('#team-hub').value, token: $('#team-token').value });
+      state.lastSync = r;
+      await afterChange(r.moved && (r.moved.skills || r.moved.agents)
+        ? `Conectado. Tu biblioteca (${r.moved.skills} skills, ${r.moved.agents} agentes) pasó al equipo y se subió.`
+        : 'Conectado como administrador.');
+    }));
+    $('#team-restore').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/restore', { hub: $('#team-rhub').value, code: $('#team-rcode').value });
+      state.recoveryCode = r.recoveryCode;
+      state.lastSync = r;
+      await afterChange('Recuperado: vuelves a ser administrador y recibiste todo del hub.');
+    }));
+    $('#team-join').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/join', { link: $('#team-link').value, name: $('#team-name').value, workspace: $('#team-dir').value.trim() });
+      state.lastSync = r;
+      await afterChange(`Te uniste como ${ROLE[r.role]}. Mira abajo qué carpetas y repos tener.`);
+    }));
+  }
+
+  // --- Común: sincronizar, conflictos, guía de carpetas ---------------------------------------------
+
+  function syncCard(t) {
+    const r = state.lastSync;
+    const pend = t.pending.length
+      ? `<p>${t.pending.length} cambio(s) de biblioteca sin subir: ${t.pending.map((p) => `<code>${esc(p.name)}</code> <span class="proj-muted">(${{ new: 'nuevo', edit: 'editado', delete: 'borrado' }[p.change]})</span>`).join(', ')}</p>`
+      : '';
+    const conflicts = t.conflicts.length ? `<div class="team-conflicts"><b>Conflictos</b>${t.conflicts.map((k) => {
+      const [kind, name] = k.split('/');
+      return `<div class="team-row"><span>Alguien cambió <code>${esc(name)}</code> en el equipo mientras tú también lo cambiabas.</span>
+        <button type="button" class="team-resolve" data-kind="${kind}" data-name="${esc(name)}" data-choice="theirs">Usar la del equipo</button>
+        <button type="button" class="team-resolve" data-kind="${kind}" data-name="${esc(name)}" data-choice="mine">Subir la mía encima</button></div>`;
+    }).join('')}</div>` : '';
+    const fold = r && r.folders ? r.folders : null;
+    const result = r ? `<p class="lib-msg good">Subido: ${r.pushed.items} cambio(s) y ${r.pushed.notes} hecho(s)/nota(s)${fold && fold.uploaded ? `, ${fold.uploaded} archivo(s) de carpetas compartidas` : ''} · Recibido: ${r.pulled.items} cambio(s) y ${r.pulled.notes} hecho(s)/nota(s)${fold && (fold.downloaded || fold.removed) ? `, ${fold.downloaded} archivo(s) descargado(s)${fold.removed ? ` y ${fold.removed} quitado(s)` : ''}` : ''}${r.unplaced ? ` · ${r.unplaced} nota(s) esperan a que clones su proyecto` : ''}</p>
+      ${(r.addedRepos || []).length ? `<p class="lib-msg good">Repos nuevos añadidos al equipo: ${r.addedRepos.map((x) => `<code>${esc(x.project)}/${esc(x.path)}</code> ← ${esc(x.slug)}`).join(', ')}</p>` : ''}
+      ${(r.newRequired || []).length ? `<div class="team-conflicts warn"><b>Repo(s) requerido(s) nuevo(s): clónalos</b>${r.newRequired.map((x, i) => `<div><code>${esc(x.project)}/${esc(x.path)}</code> ← ${esc(x.slug)}</div>${copyable(`newreq-${i}`, x.clone)}`).join('')}</div>` : ''}
+      ${fold && fold.skipped.length ? `<p class="lib-msg bad">No se actualizaron porque los cambiaste en este PC: ${fold.skipped.map((x) => `<code>${esc(x)}</code>`).join(', ')}. Bórralos o renómbralos para recibir la versión del equipo.</p>` : ''}` : '';
+    return `<div class="team-card">
+      <h3>Sincronizar</h3>
+      <p class="lib-hint">${t.role === 'viewer' ? 'Baja la biblioteca, los proyectos y los hechos y notas del equipo.' : 'Sube tus cambios de la biblioteca del equipo y los hechos y notas de tus proyectos; baja lo de los demás.'} Última: <b>${esc(when(t.lastSync))}</b></p>
+      ${pend}${conflicts}
+      <div class="team-row"><button id="team-sync" type="button" class="primary">${ic('refresh-cw')} Sincronizar ahora</button></div>
+      ${result}
+      ${t.lastError ? `<p class="lib-msg bad">Último error: ${esc(t.lastError)}</p>` : ''}
+      <p class="team-msg lib-msg"></p>
+    </div>`;
+  }
+
+  function guideCard(guide, t) {
+    if (!guide.length) return `<div class="team-card"><h3>Tus proyectos</h3><p class="lib-hint">${t.role === 'admin' ? 'Todavía no compartiste proyectos: hazlo abajo.' : 'El administrador todavía no te asignó proyectos.'}</p></div>`;
+    const lastSync = Object.fromEntries((t.projects || []).map((p) => [p.id, p.lastSync]));
+    return `<div class="team-card"><h3>Tus proyectos y carpetas</h3>
+      <p class="lib-hint">Así debe quedar tu disco para estar alineado con el equipo. Agents RAM también reconoce los repos si ya los tienes clonados en otra parte. Abre un proyecto para ver todo lo que comparte.</p>
+      ${guide.map((p) => `<div class="team-guide">
+        <div class="team-row"><b>${ic('folder')} ${esc(p.name)}</b> <span class="proj-muted">${esc(short(p.folder))}</span> <span class="lib-chip ${p.repos.filter((x) => x.required && !x.root).length ? 'pending' : 'ok'}">${p.roots.length}/${p.repos.length} repos</span>
+          <span class="proj-muted">sincronizado: ${esc(when(lastSync[p.id]))}</span>
+          <span class="team-spacer"></span>
+          <button type="button" class="team-open-project" data-id="${p.id}">Ver proyecto</button>
+          <button type="button" class="team-sync-project" data-id="${p.id}" title="Sube y baja solo los hechos, notas y documentos de este proyecto">${ic('refresh-cw')} Sincronizar</button></div>
+        ${p.repos.map((r, i) => `<div class="team-guide-repo">
+          <span>${r.root ? ic('check', 'ok') : r.required ? ic('x', 'bad') : ic('circle')} <code>${esc(r.path)}</code> <span class="proj-muted">${esc(r.slug)}</span> <span class="lib-tag ${r.required && !r.root ? 'bad' : ''}">${r.required ? 'requerido' : 'opcional'}</span></span>
+          ${r.root ? `<span class="proj-muted">${esc(short(r.root))}</span>` : copyable(`clone-${p.id}-${i}`, r.clone)}
+        </div>`).join('')}
+        ${(p.folders || []).map((f) => `<div class="team-guide-repo">
+          <span>${ic('folder-open')} <code>${esc(f.path)}</code> <span class="proj-muted">carpeta compartida · ${f.files} archivo(s), ${fmtSize(f.size)}</span></span>
+          <span class="proj-muted">${esc(short(f.target))}</span>
+        </div>`).join('')}
+      </div>`).join('')}</div>`;
+  }
+
+  function syncResult(r) {
+    const fold = r.folders || { uploaded: 0, downloaded: 0, removed: 0, skipped: [] };
+    return `Subido: ${r.pushed.notes} hecho(s)/nota(s)${fold.uploaded ? `, ${fold.uploaded} archivo(s)` : ''} · Recibido: ${r.pulled.notes} hecho(s)/nota(s)${fold.downloaded || fold.removed ? `, ${fold.downloaded} archivo(s) descargado(s)${fold.removed ? ` y ${fold.removed} quitado(s)` : ''}` : ''}${r.unplaced ? ` · ${r.unplaced} nota(s) esperan a que clones el repo` : ''}${fold.skipped.length ? ` · no se actualizaron (los cambiaste aquí): ${fold.skipped.join(', ')}` : ''}`;
+  }
+
+  function wireCommon() {
+    $('#team-sync').addEventListener('click', (e) => busy(e.target, async () => {
+      state.lastSync = await api('POST', '/sync', {});
+      await afterChange(state.lastSync.conflicts.length ? `Sincronizado con ${state.lastSync.conflicts.length} conflicto(s).` : 'Sincronizado.');
+    }));
+    box.querySelectorAll('.team-resolve').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      await api('POST', '/resolve', { kind: b.dataset.kind, name: b.dataset.name, choice: b.dataset.choice });
+      await afterChange(b.dataset.choice === 'mine' ? 'Listo: tu versión se subirá al sincronizar.' : 'Listo: ahora tienes la versión del equipo.');
+    })));
+    box.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+      const input = document.getElementById(b.dataset.copy);
+      try { await navigator.clipboard.writeText(input.value); b.textContent = '¡Copiado!'; } catch { input.select(); }
+    }));
+    box.querySelectorAll('.team-open-project').forEach((b) => b.addEventListener('click', () => openProject(Number(b.dataset.id))));
+    box.querySelectorAll('.team-sync-project').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      const r = await api('POST', `/projects/${b.dataset.id}/sync`, {});
+      await afterChange(`«${r.projects[0] ? r.projects[0].name : 'Proyecto'}» sincronizado. ${syncResult(r)}`);
+    })));
+    const leave = $('#team-leave');
+    leave?.addEventListener('click', () => busy(leave, async () => {
+      if (!armed('leave', leave, '¿Seguro? Clic otra vez')) {
+        msg(box, $('#team-leave').dataset.warning, 'bad');
+        return;
+      }
+      await api('POST', '/leave', {});
+      state.lastInvite = null;
+      state.lastSync = null;
+      await afterChange('');
+    }));
+  }
+
+  // --- Administrador ------------------------------------------------------------------------------------
+
+  // A quién llega algo: todo el equipo, equipos o personas.
+  function visibility(p, a) {
+    if (p.general) return 'Todo el equipo (General)';
+    const g = (p.groups || []).map((id) => (a.groups.find((x) => x.id === id) || {}).name).filter(Boolean);
+    const u = (p.access || []).map((id) => (a.users.find((x) => x.id === id) || {}).name).filter(Boolean);
+    return [...g.map((x) => `equipo ${x}`), ...u].join(', ') || 'Solo administradores';
+  }
+
+  function adminCards(a, localTags) {
+    const unseen = a.events.filter((e) => e.id > (a.lastSeenEvent || 0));
+    const members = a.users.filter((u) => u.role !== 'admin' && !u.revoked);
+    const projects = a.projects.map((p) => `<div class="team-project">
+      <div class="team-row"><b>${ic('folder')} ${esc(p.name)}</b>
+        <span class="lib-chip">${p.repos.length} repo(s)</span> <span class="lib-chip">${(p.folders || []).length} carpeta(s)</span>
+        <span class="proj-muted">${ic('users')} ${esc(visibility(p, a))}</span>
+        <span class="team-spacer"></span>
+        <button type="button" class="primary team-open-project" data-id="${p.id}">Ver y gestionar</button></div>
+    </div>`).join('');
+    const sharable = localTags.filter((t) => !a.projects.some((p) => p.name.toLowerCase() === t.tag.toLowerCase()));
+    const groups = a.groups.map((g) => `<div class="team-project">
+      <div class="team-row"><b>${ic('users')} ${esc(g.name)}</b> <span class="proj-muted">${g.members.length} miembro(s)</span><span class="team-spacer"></span>
+        <button type="button" class="danger team-del-group" data-id="${g.id}">Eliminar equipo</button></div>
+      <div class="team-access">${members.length ? members.map((u) => `<label><input type="checkbox" class="team-group-cb" data-group="${g.id}" value="${u.id}" ${g.members.includes(u.id) ? 'checked' : ''}> ${esc(u.name)} <span class="proj-muted">(${ROLE[u.role]})</span></label>`).join('') : '<span class="proj-muted">todavía no hay miembros invitados</span>'}</div>
+    </div>`).join('');
+    return `
+      <div class="team-card ${unseen.length ? 'highlight' : ''}">
+        <h3>Novedades ${unseen.length ? `<span class="lib-chip pending">${unseen.length} sin ver</span>` : ''}</h3>
+        ${a.events.length ? `<ul class="team-events">${a.events.slice(0, 15).map((e) => `<li class="${e.id > (a.lastSeenEvent || 0) ? 'new' : ''}"><span class="proj-muted">${esc(when(e.at))}</span> ${esc(e.summary)}</li>`).join('')}</ul>` : '<p class="lib-hint">Nada todavía.</p>'}
+        ${unseen.length ? `<button type="button" id="team-seen" data-id="${a.events[0].id}">Marcar como vistas</button>` : ''}
+      </div>
+      <div class="team-card">
+        <h3>Proyectos del equipo</h3>
+        <p class="lib-hint">Cada proyecto es un nombre con sus repos de GitHub (sin rutas), sus carpetas compartidas y sus hechos y notas. Ábrelo para ver todo lo que comparte y quién lo ve.</p>
+        ${projects || '<p class="lib-hint">Ninguno todavía.</p>'}
+        <div class="team-row">
+          <select id="team-share-tag">${sharable.length ? sharable.map((t) => `<option value="${esc(t.tag)}">${esc(t.tag)} · ${t.roots.map((r) => esc(short(r))).join(', ')}</option>`).join('') : '<option value="">(no hay proyectos locales sin compartir: créalos en Proyectos)</option>'}</select>
+          <button id="team-share" type="button" ${sharable.length ? '' : 'disabled'}>Compartir este proyecto</button>
+        </div>
+        <p class="team-msg lib-msg"></p>
+      </div>
+      <div class="team-card">
+        <h3>Equipos</h3>
+        <p class="lib-hint">Toda persona invitada está en el equipo <b>General</b> (${members.length} miembro(s)). Crea equipos específicos para compartir proyectos o elementos de la biblioteca solo con algunos.</p>
+        ${groups}
+        <div class="team-row"><input id="team-group-name" type="text" placeholder="Nombre del equipo nuevo (p. ej. Backend)" maxlength="40"><button id="team-group-add" type="button">Crear equipo</button></div>
+        <p class="team-msg lib-msg"></p>
+      </div>
+      <div class="team-card">
+        <h3>Invitar a alguien</h3>
+        <div class="team-row">
+          <input id="team-note" type="text" placeholder="Para quién (opcional)" maxlength="120">
+          <label class="team-inline">Rol <select id="team-role"><option value="viewer">lector</option><option value="editor">editor</option></select></label>
+          <label class="team-inline">Caduca <select id="team-days"><option value="1">1 día</option><option value="7" selected>7 días</option><option value="30">30 días</option></select></label>
+          <label class="team-inline">Usos <select id="team-uses"><option value="1" selected>1</option><option value="5">5</option><option value="20">20</option></select></label>
+        </div>
+        <div class="team-access">Equipos: <label><input type="checkbox" checked disabled> General</label>${a.groups.map((g) => `<label><input type="checkbox" class="team-invite-group" value="${g.id}"> ${esc(g.name)}</label>`).join('')}</div>
+        <div class="team-access">Proyectos que verá: ${a.projects.length ? a.projects.map((p) => `<label><input type="checkbox" class="team-invite-project" value="${p.id}" ${p.general ? 'checked disabled title="Ya lo ve todo el equipo"' : ''}> ${esc(p.name)}</label>`).join('') : '<span class="proj-muted">comparte un proyecto primero</span>'}</div>
+        <div class="team-row"><button id="team-invite" type="button" class="primary">Crear enlace</button></div>
+        ${state.lastInvite ? `${copyable('team-invite-url', state.lastInvite.url)}<p class="lib-hint">Al abrirlo verá qué carpetas crear y qué repos clonar para quedar como tú. Envíalo solo a esa persona; este enlace no se vuelve a mostrar.</p>` : ''}
+        ${a.invites.length ? `<table class="team-table"><tbody>${a.invites.slice(0, 10).map((i) => `<tr><td>${esc(i.note || '—')}</td><td>${ROLE[i.role]}</td><td><span class="lib-chip ${i.status === 'activa' ? 'pending' : i.status === 'usada' ? 'ok' : ''}">${esc(i.status)}</span> ${i.uses}/${i.max_uses}</td><td>caduca ${esc(when(i.expires_at))}</td><td>${i.status === 'activa' ? `<button type="button" class="team-revoke-invite" data-id="${i.id}">Revocar</button>` : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+        <p class="team-msg lib-msg"></p>
+      </div>
+      <div class="team-card">
+        <h3>Reportes de actividad</h3>
+        <p class="lib-hint">Lo que cada invitado hizo con agentes, por proyecto (diario o por sesión según cada proyecto).</p>
+        <div class="team-row">
+          <select id="rep-project"><option value="">Todos los proyectos</option>${a.projects.map((p) => `<option value="${p.id}">${esc(p.name)} · ${({ daily: 'diario', session: 'por sesión', off: 'desactivado' })[(p.share && p.share.reports) || 'daily']}</option>`).join('')}</select>
+          <select id="rep-user"><option value="">Todos los miembros</option>${a.users.filter((u) => u.role !== 'admin').map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select>
+          <select id="rep-days"><option value="1">Hoy</option><option value="7" selected>Últimos 7 días</option><option value="30">Últimos 30 días</option><option value="">Todo</option></select>
+        </div>
+        <div id="rep-list"><p class="lib-hint">Cargando…</p></div>
+      </div>
+      <div class="team-card">
+        <h3>Usuarios</h3>
+        <table class="team-table"><tbody>${a.users.map((u) => `<tr>
+          <td><b>${esc(u.name)}</b>${u.id === a.userId ? ' <span class="proj-muted">(tú)</span>' : ''}</td>
+          <td>${u.revoked ? '<span class="lib-chip conflict">revocado</span>' : `<select class="team-user-role" data-id="${u.id}" ${u.id === a.userId ? 'disabled' : ''}>${Object.entries(ROLE).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</td>
+          <td class="proj-muted">General${(u.groups || []).map((g) => `, ${esc((a.groups.find((x) => x.id === g) || {}).name || '')}`).join('')}</td>
+          <td>visto ${esc(when(u.last_seen))}</td>
+          <td>${!u.revoked && u.id !== a.userId ? `<button type="button" class="danger team-revoke-user" data-id="${u.id}">Quitar acceso</button>` : ''}</td>
+        </tr>`).join('')}</tbody></table>
+        <p class="team-msg lib-msg"></p>
+      </div>
+      <div class="team-card">
+        <h3>Respaldo</h3>
+        <p class="lib-hint">El hub guarda todo en su base y hace una copia diaria (se conservan 14). Además puedes descargar ahora un respaldo completo a este PC. Si se daña tu PC, recupera el acceso con tu código de recuperación (tarjeta «Recuperar el administrador» al desconectar).</p>
+        <p>En el hub: ${a.counts.items} elementos de biblioteca, ${a.counts.notes} hechos y notas · copias diarias: ${a.backups.length ? esc(a.backups.slice(0, 3).join(', ')) : 'todavía ninguna'}</p>
+        <div class="team-row">
+          <button id="team-backup" type="button">Descargar respaldo a este PC</button>
+          <input id="team-hubname" type="text" value="${esc(a.hub.name)}" maxlength="60" aria-label="Nombre del equipo">
+          <button id="team-rename" type="button">Renombrar equipo</button>
+        </div>
+        <p class="team-msg lib-msg"></p>
+      </div>`;
+  }
+
+  async function loadTeamReports() {
+    const list = $('#rep-list');
+    if (!list) return;
+    const q = new URLSearchParams();
+    if ($('#rep-project').value) q.set('project', $('#rep-project').value);
+    if ($('#rep-user').value) q.set('user', $('#rep-user').value);
+    const since = window.AgentsReports.sinceDays($('#rep-days').value);
+    if (since) q.set('from', since);
+    try {
+      const rows = await api('GET', `/reports?${q}`);
+      list.innerHTML = window.AgentsReports.render(rows, { empty: 'No hay reportes con esos filtros.' });
+    } catch (e) { list.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; }
+  }
+
+  function wireAdmin(a) {
+    ['#rep-project', '#rep-user', '#rep-days'].forEach((sel) => $(sel)?.addEventListener('change', loadTeamReports));
+    loadTeamReports();
+    $('#team-seen')?.addEventListener('click', (e) => busy(e.target, async () => { await api('POST', '/seen', { id: Number(e.target.dataset.id) }); await render(); }));
+    $('#team-share').addEventListener('click', (e) => busy(e.target, async () => {
+      const p = await api('POST', '/share-tag', { tag: $('#team-share-tag').value });
+      await openProject(p.id, `Proyecto «${p.name}» compartido con ${p.repos.length} repo(s). Elige abajo quién lo ve.`);
+    }));
+    $('#team-group-add').addEventListener('click', (e) => busy(e.target, async () => {
+      const g = await api('POST', '/groups', { name: $('#team-group-name').value, members: [] });
+      await render(`Equipo «${g.name}» creado. Marca sus miembros.`);
+    }));
+    box.querySelectorAll('.team-group-cb').forEach((cb) => cb.addEventListener('change', () => busy(cb, async () => {
+      const g = a.groups.find((x) => x.id === Number(cb.dataset.group));
+      const members = [...box.querySelectorAll(`.team-group-cb[data-group="${g.id}"]:checked`)].map((x) => Number(x.value));
+      await api('POST', '/groups', { id: g.id, name: g.name, members });
+      g.members = members;
+    })));
+    box.querySelectorAll('.team-del-group').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      if (!armed(`grp${b.dataset.id}`, b, '¿Seguro? Sus miembros siguen en General')) return;
+      await api('DELETE', `/groups/${b.dataset.id}`);
+      await render();
+    })));
+    $('#team-invite').addEventListener('click', (e) => busy(e.target, async () => {
+      state.lastInvite = await api('POST', '/invites', {
+        note: $('#team-note').value, role: $('#team-role').value, days: Number($('#team-days').value), uses: Number($('#team-uses').value),
+        projectIds: [...box.querySelectorAll('.team-invite-project:checked:not(:disabled)')].map((x) => Number(x.value)),
+        groupIds: [...box.querySelectorAll('.team-invite-group:checked')].map((x) => Number(x.value)),
+      });
+      await render();
+      $('#team-invite-url')?.select();
+    }));
+    box.querySelectorAll('.team-revoke-invite').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      if (!armed(`inv${b.dataset.id}`, b, '¿Seguro?')) return;
+      await api('DELETE', `/invites/${b.dataset.id}`);
+      await render();
+    })));
+    box.querySelectorAll('.team-user-role').forEach((sel) => sel.addEventListener('change', () => busy(sel, async () => {
+      await api('PUT', `/users/${sel.dataset.id}`, { role: sel.value });
+      await render('Rol actualizado.');
+    })));
+    box.querySelectorAll('.team-revoke-user').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      if (!armed(`usr${b.dataset.id}`, b, '¿Seguro? Clic otra vez')) return;
+      await api('DELETE', `/users/${b.dataset.id}`);
+      await render();
+    })));
+    $('#team-backup').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/backup', {});
+      msg(e.target.closest('.team-card'), `Guardado en ${short(r.file)}: ${r.items} elementos, ${r.notes} notas, ${r.projects} proyectos, ${r.users} usuarios.`, 'good');
+    }));
+    $('#team-rename').addEventListener('click', (e) => busy(e.target, async () => {
+      await api('PUT', '/hub', { name: $('#team-hubname').value });
+      await afterChange('Equipo renombrado.');
+    }));
+  }
+
+  // --- Página de un proyecto: qué se comparte, quién lo ve, sincronizar --------------------------------
+
+  async function openProject(id, note) {
+    state.view = { project: Number(id) };
+    state.notesFilter = '';
+    await render(note);
+  }
+
+  function projectPage(d, t, a, guide) {
+    const p = d.project;
+    const g = guide.find((x) => x.id === p.id) || { repos: [], folders: [] };
+    const isAdmin = t.role === 'admin';
+    const lastSync = ((t.projects || []).find((x) => x.id === p.id) || {}).lastSync;
+    const repoRows = p.repos.map((r, i) => {
+      const local = g.repos.find((x) => x.slug === r.slug) || {};
+      return `<div class="team-guide-repo">
+        <span>${local.root ? ic('check', 'ok') : r.required ? ic('x', 'bad') : ic('circle')} <code>${esc(r.path)}</code> <a class="proj-badge repo" href="${esc(r.web)}" target="_blank" rel="noopener noreferrer">${esc(r.slug)}</a></span>
+        ${isAdmin ? `<label class="team-inline"><input type="checkbox" class="team-required" data-slug="${esc(r.slug)}" ${r.required ? 'checked' : ''}> requerido</label>` : `<span class="lib-tag">${r.required ? 'requerido' : 'opcional'}</span>`}
+        ${local.root ? `<span class="proj-muted">en este PC: ${esc(short(local.root))}</span>` : local.clone ? copyable(`pclone-${i}`, local.clone) : ''}
+      </div>`;
+    }).join('') || '<p class="lib-hint">Sin repos.</p>';
+    const folderRows = p.folders.map((f) => {
+      const local = (g.folders || []).find((x) => x.id === f.id) || {};
+      return `<details class="team-folder">
+        <summary>${ic('folder-open')} <code>${esc(f.path)}</code> <span class="proj-muted">${f.files} archivo(s), ${fmtSize(f.size)}${isAdmin && a && a.folderSources[f.id] ? ` · se sube desde ${esc(short(a.folderSources[f.id]))}` : local.target ? ` · en este PC: ${esc(short(local.target))}` : ''}</span>
+          ${isAdmin ? `<button type="button" class="team-del-folder" data-id="${f.id}">Dejar de compartir</button>` : ''}</summary>
+        <ul>${f.list.map((x) => `<li><code>${esc(x.path)}</code> <span class="proj-muted">${fmtSize(x.size)} · ${esc(when(x.updated_at))}</span></li>`).join('') || '<li class="lib-none">Vacía</li>'}</ul>
+      </details>`;
+    }).join('') || '<p class="lib-hint">Ninguna carpeta compartida.</p>';
+    const notes = d.notes.map((n) => `<li data-search="${esc(`${n.text} ${n.author}`.toLowerCase())}"><span class="lib-tag">${n.kind === 'fact' ? 'hecho' : 'nota'}</span> <span class="proj-muted">${esc(n.author)} · ${esc(when(n.created_at))}</span><div>${esc(n.text)}</div></li>`).join('');
+    const members = a ? a.users.filter((u) => u.role !== 'admin' && !u.revoked) : [];
+    const access = isAdmin && a ? `<div class="team-card">
+        <h3>Quién lo ve</h3>
+        <p class="lib-hint">Los administradores ven todo. Marca a quién más le llega este proyecto: sus repos, carpetas compartidas y hechos y notas.</p>
+        <label class="team-inline team-general"><input type="checkbox" id="pa-general" ${p.general ? 'checked' : ''}> <b>Todo el equipo (General)</b> <span class="proj-muted">· ${members.length} miembro(s), también los que se unan después</span></label>
+        <div class="team-access" ${p.general ? 'data-off' : ''}>Equipos: ${a.groups.length ? a.groups.map((x) => `<label><input type="checkbox" class="pa-group" value="${x.id}" ${p.groups.includes(x.id) ? 'checked' : ''} ${p.general ? 'disabled' : ''}> ${esc(x.name)} <span class="proj-muted">(${x.members.length})</span></label>`).join('') : '<span class="proj-muted">no hay equipos específicos (créalos en la vista general)</span>'}</div>
+        <div class="team-access" ${p.general ? 'data-off' : ''}>Personas: ${members.length ? members.map((u) => `<label><input type="checkbox" class="pa-user" value="${u.id}" ${p.access.includes(u.id) ? 'checked' : ''} ${p.general ? 'disabled' : ''}> ${esc(u.name)} <span class="proj-muted">(${ROLE[u.role]})</span></label>`).join('') : '<span class="proj-muted">nadie todavía</span>'}</div>
+        <div class="team-row"><button type="button" class="primary" id="pa-save">Guardar acceso</button></div>
+        <h3>Añadir a alguien nuevo a este proyecto</h3>
+        <div class="team-row">
+          <input id="pa-note" type="text" placeholder="Para quién (p. ej. Ana)" maxlength="120">
+          <label class="team-inline">Rol <select id="pa-role"><option value="viewer">lector</option><option value="editor">editor</option></select></label>
+          <button type="button" id="pa-invite">Crear enlace de invitación</button>
+        </div>
+        ${state.lastInvite && state.lastInvite.projectIds && state.lastInvite.projectIds.includes(p.id) ? `${copyable('pa-invite-url', state.lastInvite.url)}<p class="lib-hint">Entrará al equipo General y verá este proyecto, con la guía de carpetas y repos.</p>` : ''}
+        <p class="team-msg lib-msg"></p>
+      </div>` : '';
+    const sharable = isAdmin ? `<div class="team-row">
+        <input type="text" id="pa-folder" list="pa-folder-list" placeholder="Carpeta a compartir (p. ej. ~/proyectos/${esc(p.name)}/docs)" spellcheck="false">
+        <datalist id="pa-folder-list"></datalist>
+        <button type="button" id="pa-add-folder">Compartir carpeta</button></div>` : '';
+    return `
+      <button type="button" class="proj-back" id="pa-back">${ic('arrow-left')} Equipo</button>
+      <h2>${ic('folder')} ${esc(p.name)}</h2>
+      <p class="lib-hint">${isAdmin ? `${ic('users')} ${esc(visibility(p, a || { groups: [], users: [] }))} · ` : ''}${p.repos.length} repo(s) · ${p.folders.length} carpeta(s) compartida(s) · ${d.notesTotal} hecho(s) y nota(s)</p>
+      <div class="team-card">
+        <h3>Sincronizar este proyecto</h3>
+        <p class="lib-hint">Sube tus hechos y notas${isAdmin ? ' y las carpetas compartidas' : ''} de este proyecto y baja lo de los demás, sin tocar el resto. Última vez: <b>${esc(when(lastSync))}</b></p>
+        <div class="team-row"><button type="button" class="primary" id="pa-sync">${ic('refresh-cw')} Sincronizar «${esc(p.name)}»</button></div>
+        <p class="team-msg lib-msg"></p>
+      </div>
+      <div class="team-card">
+        <h3>Qué comparte este proyecto</h3>
+        <div class="team-access">${[['facts', 'Hechos'], ['notes', 'Notas'], ['memories', 'Recuerdos (prompts y respuestas)'], ['files', 'Archivos'], ['docs', 'Documentos']].map(([k, label]) => `<span class="lib-chip ${p.share && p.share[k] ? 'ok' : ''}">${p.share && p.share[k] ? ic('check') : ic('x')} ${label}</span>`).join('')}</div>
+        ${isAdmin ? '<p class="lib-hint">Cámbialo en Proyectos → este proyecto → «Qué comparte este proyecto».</p>' : ''}
+      </div>
+      <div class="team-card">
+        <h3>Qué se comparte</h3>
+        <h4 class="tag-h">Repos</h4>${repoRows}
+        <h4 class="tag-h">Carpetas compartidas</h4>${folderRows}${sharable}
+        <h4 class="tag-h">Hechos y notas (${d.notesTotal})</h4>
+        ${d.byAuthor.length ? `<div class="team-access">${d.byAuthor.map((x) => `<span class="lib-chip">${esc(x.author)}: ${x.n}</span>`).join('')}</div>` : ''}
+        ${d.notes.length ? `<input type="search" id="pa-notes-q" class="vault-search" placeholder="Buscar en los hechos y notas…"><ul class="team-notes">${notes}</ul>${d.notesTotal > d.notes.length ? `<p class="lib-hint">Se muestran los ${d.notes.length} más recientes.</p>` : ''}` : '<p class="lib-hint">Todavía no hay hechos ni notas compartidos.</p>'}
+        <p class="team-msg lib-msg"></p>
+      </div>
+      ${access}
+      ${isAdmin && d.events.length ? `<div class="team-card"><h3>Actividad del proyecto</h3><ul class="team-events">${d.events.map((e) => `<li><span class="proj-muted">${esc(when(e.at))}</span> ${esc(e.summary)}</li>`).join('')}</ul></div>` : ''}
+      ${isAdmin ? `<button type="button" class="danger team-leave" id="pa-delete">Eliminar el proyecto del equipo</button>` : ''}
+      <p class="team-msg lib-msg"></p>`;
+  }
+
+  function wireProject(d, a) {
+    const p = d.project;
+    $('#pa-back').addEventListener('click', () => { state.view = null; render(); });
+    $('#pa-sync').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', `/projects/${p.id}/sync`, {});
+      await L().refresh();
+      await render(`Sincronizado. ${syncResult(r)}`);
+    }));
+    $('#pa-notes-q')?.addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      box.querySelectorAll('.team-notes li').forEach((li) => { li.hidden = !!q && !li.dataset.search.includes(q); });
+    });
+    box.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+      const input = document.getElementById(b.dataset.copy);
+      try { await navigator.clipboard.writeText(input.value); b.textContent = '¡Copiado!'; } catch { input.select(); }
+    }));
+    if (!a) return;
+    const full = a.projects.find((x) => x.id === p.id);
+    $('#pa-general').addEventListener('change', (e) => box.querySelectorAll('.pa-group, .pa-user').forEach((cb) => { cb.disabled = e.target.checked; }));
+    $('#pa-save').addEventListener('click', (e) => busy(e.target, async () => {
+      await api('PUT', '/projects', {
+        ...full,
+        general: $('#pa-general').checked,
+        groups: [...box.querySelectorAll('.pa-group:checked')].map((x) => Number(x.value)),
+        access: [...box.querySelectorAll('.pa-user:checked')].map((x) => Number(x.value)),
+      });
+      await render('Acceso guardado. Lo verán al sincronizar.');
+    }));
+    $('#pa-invite').addEventListener('click', (e) => busy(e.target, async () => {
+      state.lastInvite = await api('POST', '/invites', { note: $('#pa-note').value, role: $('#pa-role').value, projectIds: [p.id] });
+      await render();
+      $('#pa-invite-url')?.select();
+    }));
+    box.querySelectorAll('.team-required').forEach((cb) => cb.addEventListener('change', () => busy(cb, async () => {
+      const repos = full.repos.map((r) => (r.slug === cb.dataset.slug ? { ...r, required: cb.checked } : r));
+      await api('PUT', '/projects', { ...full, repos });
+      full.repos = repos;
+    })));
+    api('GET', `/folder-candidates?project=${encodeURIComponent(p.name)}`).then((list) => {
+      const dl = document.getElementById('pa-folder-list');
+      if (dl) dl.innerHTML = list.map((x) => `<option value="${esc(x)}">`).join('');
+    }).catch(() => {});
+    $('#pa-add-folder').addEventListener('click', (e) => busy(e.target, async () => {
+      const raw = $('#pa-folder').value.trim().replace(/^~(?=\/|$)/, home());
+      const r = await api('POST', '/folders', { projectId: p.id, path: raw });
+      await render(`Carpeta «${r.path}» compartida: ${r.uploaded} archivo(s) subidos. Los demás la recibirán al sincronizar.`);
+    }));
+    box.querySelectorAll('.team-del-folder').forEach((b) => b.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      busy(b, async () => {
+        if (!armed(`fold${b.dataset.id}`, b, '¿Seguro? Los demás conservan lo ya descargado')) return;
+        await api('DELETE', `/folders/${b.dataset.id}`);
+        await render();
+      });
+    }));
+    $('#pa-delete').addEventListener('click', (e) => busy(e.target, async () => {
+      if (!armed(`proj${p.id}`, e.target, '¿Seguro? Borra también sus hechos, notas y carpetas en el hub')) return;
+      await api('DELETE', `/projects/${p.id}`);
+      state.view = null;
+      await render('Proyecto eliminado del equipo.');
+    }));
+  }
+
+  // --- Ciclo --------------------------------------------------------------------------------------------
+
+  async function render(note) {
+    const t = await api('GET');
+    state.armed = null;
+    if (!t.connected) { state.view = null; renderDisconnected(); return; }
+    const [guide, admin, tags] = await Promise.all([
+      api('GET', '/guide'),
+      t.role === 'admin' ? api('GET', '/admin').catch((e) => ({ error: e.message })) : null,
+      t.role === 'admin' && !(state.view && state.view.project) ? fetch('/api/tags').then((r) => r.json()).then((d) => d.tags) : [],
+    ]);
+    const a = admin && !admin.error ? admin : null;
+    if (state.view && state.view.project) {
+      let d;
+      try { d = await api('GET', `/projects/${state.view.project}/details`); } catch (e) {
+        state.view = null;
+        return render(e.message);
+      }
+      box.innerHTML = projectPage(d, t, a, guide);
+      wireProject(d, a);
+      if (note) msg(box.querySelector('.team-card'), note, 'good');
+      return null;
+    }
+    const recovery = state.recoveryCode ? `<div class="team-card highlight"><h3>Guarda tu nuevo código de recuperación</h3>
+      <p class="lib-hint">El anterior ya no sirve. Guárdalo fuera de este PC (gestor de contraseñas o papel): no se vuelve a mostrar.</p>${copyable('team-recovery', state.recoveryCode)}</div>` : '';
+    box.innerHTML = `
+      <h2>${ic('users')} Equipo · ${esc(t.hubName)}</h2>
+      <p class="lib-hint">Eres <b>${esc(t.name)}</b> (${esc(t.roleLabel)}) · <code>${esc(t.hub)}</code></p>
+      ${recovery}
+      ${syncCard(t)}
+      ${guideCard(guide, t)}
+      ${admin && admin.error ? `<p class="lib-msg bad">No se pudo cargar la administración: ${esc(admin.error)}</p>` : ''}
+      ${a ? adminCards({ ...a, userId: t.userId, lastSeenEvent: t.lastSeenEvent }, tags) : ''}
+      <button id="team-leave" type="button" class="danger team-leave" data-warning="${t.role === 'admin'
+        ? 'Este PC deja de estar conectado. Tu biblioteca vuelve a ser personal aquí; el hub conserva todo.'
+        : 'Se quitará de este PC lo recibido del equipo. Tu biblioteca personal no se toca.'}">Desconectar este PC del equipo</button>
+      <p class="team-msg lib-msg"></p>`;
+    wireCommon();
+    if (a) wireAdmin({ ...a, userId: t.userId });
+    if (note) msg(box.querySelector('.team-card'), note, 'good');
+    return null;
+  }
+
+  async function afterChange(note) {
+    await L().refresh();
+    await render(note);
+  }
+
+  async function show() {
+    await L().ensureLoaded();
+    if (!L().guardSwitch('team')) return;
+    L().showPanel('team');
+    state.view = null;
+    box.innerHTML = '<p class="lib-hint">Cargando…</p>';
+    try { await render(); } catch (e) { box.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; }
+  }
+
+  $('#lib-team-btn').addEventListener('click', show);
+  $('#lib-team-line').addEventListener('click', show);
+})();

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const path = require('path');
 const { spawn } = require('child_process');
-const { openDb, recentMeaningful, recentObservations, projectFacts, pruneToolUse } = require('../lib/db');
+const { openDb, recentMeaningful, recentObservations, projectFacts, pruneToolUse, tagsFor, originLabel } = require('../lib/db');
 const { truncateMiddle, dedupeSimilar } = require('../lib/summarize');
 const { readStdinJson, emitContext, safeRun } = require('../lib/hook-io');
 const { env } = require('../lib/paths');
@@ -56,19 +56,28 @@ safeRun(() => {
   if (rows.length === 0 && facts.length === 0) return;
 
   const factLines = facts
-    .map((r) => `- [${r.created_at.slice(0, 10)}] ${truncateMiddle(r.summary.replace(/\s+/g, ' '), LINE_MAX_CHARS)}`)
+    .map((r) => `- [${r.created_at.slice(0, 10)}] ${originLabel(projectPath, r.project_path)}${truncateMiddle(r.summary.replace(/\s+/g, ' '), LINE_MAX_CHARS)}`)
     .join('\n');
 
   const lines = rows
     .reverse()
     .map((r) => {
       const flat = r.summary.replace(/^Respuesta de \w+:\s*/, '').replace(/\s+/g, ' ');
-      return `- [${r.created_at.slice(0, 10)}] (${r.kind}) ${truncateMiddle(flat, LINE_MAX_CHARS)}`;
+      return `- [${r.created_at.slice(0, 10)}] (${r.kind}) ${originLabel(projectPath, r.project_path)}${truncateMiddle(flat, LINE_MAX_CHARS)}`;
     })
     .join('\n');
 
+  // Con proyecto con nombre, la memoria incluye otras carpetas (p. ej. el repo hermano):
+  // se dice cuáles para que el agente sepa de dónde viene cada recuerdo.
+  const tags = tagsFor(db, projectPath);
+  const home = require('os').homedir();
+  const tagLine = tags.length
+    ? `Proyecto${tags.length > 1 ? 's' : ''}: ${tags.map((t) => `${t.tag} (${t.roots.map((r) => r.replace(home, '~')).join(', ')})`).join('; ')}. Incluye memoria de esas carpetas; [carpeta] indica de cuál viene cada línea.`
+    : null;
+
   const context = [
     'Memoria local de Agents RAM para este proyecto.',
+    ...(tagLine ? [tagLine] : []),
     'Son notas sin verificar: el estado real (servidores, despliegues, archivos) pudo cambiar desde la fecha indicada. Compruébalo antes de darlo por cierto.',
     ...(facts.length ? ['', 'Hechos y notas del proyecto (los pendientes primero):', factLines] : []),
     ...(rows.length ? ['', 'Actividad reciente (de la más antigua a la más reciente):', lines] : []),

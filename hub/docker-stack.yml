@@ -1,0 +1,33 @@
+# Despliegue en Docker Swarm detrás de un Traefik que ya existe (red infra_proxy,
+# entrada websecure, certificados letsencrypt), como el resto de servicios del servidor.
+#   docker build -t agents-ram-hub:4 .
+#   HUB_DOMAIN=agents.tudominio.com HUB_NAME="TOC" docker stack deploy -c docker-stack.yml --resolve-image never agents-ram
+#   docker service logs agents-ram_hub     # la clave de administrador y el código de recuperación (una vez)
+services:
+  hub:
+    image: agents-ram-hub:5
+    environment:
+      HUB_PUBLIC_URL: https://${HUB_DOMAIN}
+      HUB_NAME: ${HUB_NAME:-Agents RAM}
+    volumes:
+      - hub-data:/data
+    networks:
+      - infra_proxy
+    deploy:
+      replicas: 1                # una sola réplica: SQLite lo escribe un único proceso
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first        # nunca dos procesos a la vez sobre la misma base
+      labels:
+        traefik.enable: "true"
+        traefik.docker.network: infra_proxy
+        traefik.http.routers.agents-ram-hub.entrypoints: websecure
+        traefik.http.routers.agents-ram-hub.rule: Host(`${HUB_DOMAIN:?Define HUB_DOMAIN, por ejemplo HUB_DOMAIN=agents.septus.site}`)
+        traefik.http.routers.agents-ram-hub.tls.certresolver: letsencrypt
+        traefik.http.services.agents-ram-hub.loadbalancer.server.port: "8787"
+volumes:
+  hub-data:
+networks:
+  infra_proxy:
+    external: true

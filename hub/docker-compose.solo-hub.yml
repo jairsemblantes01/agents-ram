@@ -1,0 +1,7 @@
+# Si el servidor ya tiene nginx (u otro proxy) en los puertos 80/443: solo el
+# hub, escuchando en 127.0.0.1:8787, y tu proxy le pasa el tráfico.
+#   docker compose -f docker-compose.yml -f docker-compose.solo-hub.yml up -d hub
+services:
+  hub:
+    ports:
+      - "127.0.0.1:8787:8787"

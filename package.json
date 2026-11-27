@@ -19,7 +19,12 @@
     "test": "node --test test/*.test.js",
     "export-obsidian": "node bin/export-obsidian.js",
     "install-clients": "node bin/install.js",
-    "doctor": "node bin/doctor.js"
+    "doctor": "node bin/doctor.js",
+    "library": "node bin/library.js",
+    "desktop": "node bin/desktop.js",
+    "projects": "node bin/tags.js",
+    "team": "node bin/team.js",
+    "tags": "node bin/tags.js"
   },
   "keywords": [],
   "author": "",

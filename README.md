@@ -68,6 +68,9 @@ The whole thing is a few hundred lines of plain Node.js you can read in one sitt
   `<private>...</private>` blocks are never stored.
 - **Fails safe.** If anything breaks inside Agents RAM, the error is logged and your session
   continues untouched. Without Ollama, it quietly falls back to keyword search.
+- **Global skills and agents.** Write a skill or a subagent once and Agents RAM hands it to
+  Claude Code, Cursor, Codex and OpenCode, each in its own format, for every project. You edit
+  them from the dashboard.
 - **See your memory.** A local dashboard with filters, search, activity charts and a 3D graph of
   how your memories connect, plus an Obsidian export.
 
@@ -198,6 +201,37 @@ Memory is scoped by folder. A session in `/a/b/c` sees memory from that folder, 
 its parent folders down to (but not including) your home directory, so a monorepo's `apps`,
 `apps/api` and `apps/api/src` behave as one project, with or without git. Unrelated projects never
 see each other's memory.
+
+**Named projects** (stored as tags) go further. Sibling folders do not share memory by default: with
+`~/proyectos/miapp/app` and `~/proyectos/miapp/api` (two GitHub repos you work on together), a
+session in `app` does not see what was done in `api`. A tag groups one or more root folders, and
+every session inside any of them shares memory with all of them. Tag `~/proyectos/miapp` and both
+repos share; tag `~/work/api` and `~/clients/app` together and two repos in unrelated places
+share. Injected memory says which tag applies and marks lines from another folder, as in
+`[api] The API signs JWTs with RS256`, so the agent knows where each one comes from. A root that
+contains your home directory is rejected because it would merge every project.
+
+The dashboard's **Proyectos** tab lists every folder Agents RAM has memory for, with the git repo
+detected in each one (read from `.git/config`, worktrees included; only host, owner and name are
+shown, never the remote URL, which may carry a token). It also suggests:
+
+- a name per folder from its GitHub (or GitLab, Bitbucket…) repo, created with one click;
+- a name of your own for a folder you worked in that contains two or more repos, such as
+  `~/proyectos/miapp` with `app` and `api`;
+- joining clones of the same repo in different folders, or adding a clone to the named project that
+  already has that repo.
+
+From the terminal:
+
+```bash
+npm run projects                                # list (alias: npm run tags)
+node bin/tags.js add miapp ~/proyectos/miapp    # create, or add folders to an existing tag
+node bin/tags.js set miapp ~/a ~/b              # replace its folders
+node bin/tags.js which                          # tags of the current folder
+node bin/tags.js rm miapp                       # memory stays; the folders stop sharing it
+```
+
+The **Activity** and **Cerebro** project filters also list named projects.
 
 ## Installation
 
@@ -351,6 +385,9 @@ npm link                                                 # optional: makes `mem-
 npm run viewer        # http://localhost:4317, bound to 127.0.0.1 only
 ```
 
+The dashboard opens on **Proyectos**, with **Biblioteca** next to it. **Activity** and **Cerebro**
+are in the three-dots menu on the right.
+
 - **Activity**: the full feed of memories, with project and client filters, live hybrid search,
   counters by kind and client, a 14-day activity chart and disk usage. The client filter appears
   once more than one client has stored memory.
@@ -359,6 +396,186 @@ npm run viewer        # http://localhost:4317, bound to 127.0.0.1 only
   its session. Drag to rotate, scroll to zoom, click a neuron to read it and see related ones, and
   type in the search box to light up matches. It follows the same project and client filters, and
   shows a button when new memories arrive. It needs embeddings.
+
+Icons come from [Lucide](https://lucide.dev) (ISC license), bundled in `viewer/icons.svg` so the
+dashboard works offline.
+
+### Desktop app (Linux)
+
+```bash
+npm run desktop                 # install or update, and start it
+node bin/desktop.js --status
+node bin/desktop.js --uninstall # memory and library are left untouched
+```
+
+Turns Agents RAM into a desktop app that is always there:
+
+- **The dashboard runs as a systemd user service** (`agents-ram-viewer.service`): it starts when
+  you log in and restarts if it crashes.
+- **An icon in the top bar** (`desktop/tray.py`) with: open Agents RAM, dashboard status,
+  start/restart/stop, sync skills and agents, run the health check (as a notification with the
+  full report one click away), open the library folder, start with the computer (on/off) and
+  quit. Clicking the icon opens the app. It dims when the dashboard is stopped.
+- **"Agents RAM" in the applications menu**, which opens the dashboard in its own window
+  (Chromium app mode when Chrome, Chromium, Edge, Brave or Vivaldi is installed; the default
+  browser otherwise), with *Sync* and *Health check* as quick actions.
+
+The icon speaks StatusNotifierItem and dbusmenu over D-Bus directly with Python's `gi`, which ships
+with Ubuntu, so there is nothing to install. It works with GNOME's AppIndicator extension (on by
+default in Ubuntu), KDE, Cinnamon, XFCE and other panels with tray support. The service and the
+launchers keep the absolute path of `node` and any `AGENTS_RAM_*` variables set when you install,
+so run `npm run desktop` again after moving the project or changing Node versions.
+
+### Global skills and agents
+
+A library of skills and subagents that every client sees in every project: a commit convention,
+a review orchestrator that hands work to subagents, and so on. It lives in
+`~/.local/share/agents-ram/library` (`AGENTS_RAM_LIBRARY_DIR` changes it, for example to keep it in
+a git repository):
+
+```
+library/
+├── skills/<name>/SKILL.md     plus any scripts or references the skill uses
+└── agents/<name>.md           frontmatter + instructions
+```
+
+Manage it from the dashboard's **Biblioteca** tab (create, edit, choose clients, delete, sync and
+import what each client already has), or from the terminal. The editor has three views: **Formato**
+(the Markdown rendered, with the frontmatter as a card; click any block, such as a paragraph,
+list, table or code block, to edit its Markdown right there, then Ctrl+Enter or click outside to
+apply and Esc to cancel), **Dividida** (code and live preview side by side) and **Código** (the raw
+file). The renderer is built in, needs no network and escapes all HTML from the file, so a
+downloaded skill cannot run anything in the dashboard. You can also **upload from your
+computer**: pick `.md` files or a folder, or drag them anywhere onto the tab. Every `SKILL.md` is a
+skill and brings the rest of its folder (scripts, references); any other `.md` is an agent. A review
+panel lets you change the kind and the name, fill in a missing `description` and decide whether to
+replace an existing one (a lone `SKILL.md` keeps the skill's other files; a whole folder replaces
+the skill). Non-Markdown files outside a skill folder are skipped.
+
+```bash
+npm run library                         # status: up to date, pending, conflicts
+node bin/library.js sync [--dry-run]    # hand everything out to the clients
+node bin/library.js found               # skills/agents the clients have outside the library
+node bin/library.js import skills <name> <path>
+node bin/library.js unsync              # remove everything the library put in the clients
+```
+
+How each kind is handed out:
+
+| | Claude Code | Cursor | Codex | OpenCode |
+|---|---|---|---|---|
+| Skills (symlink) | `~/.claude/skills` | `~/.cursor/skills` | `~/.agents/skills` | read from the Claude/Codex folders; `~/.config/opencode/skills` otherwise |
+| Agents (generated) | `~/.claude/agents/*.md` | `~/.cursor/agents/*.md` | `~/.codex/agents/*.toml` | `~/.config/opencode/agents/*.md` |
+
+Agent frontmatter: `description` (required), `tools` (Claude Code names; with no `Write`, `Edit`
+or `Bash` the agent is read-only everywhere: `readonly` in Cursor, `sandbox_mode = "read-only"` in
+Codex, `edit/bash: deny` in OpenCode), `readonly`, `model` (Claude Code), `codex_model`,
+`codex_reasoning`, `cursor_model`, `opencode_model`, `mode` (OpenCode, default `subagent`) and
+`clients: [claude, cursor, codex, opencode]` (default: all). Skills also accept `clients`.
+
+Agents RAM only touches what it owns: symlinks that point into the library and generated files
+that carry the `agents-ram:managed` marker. An existing skill or agent with the same name is
+reported as a conflict and left alone. Importing copies it into the library and moves the
+originals to `library-backups/<date>/`. `install.js` syncs the library at the end, and
+`--uninstall` removes what it handed out. The library itself is never deleted.
+
+### Team
+
+A team server (`hub/`, see [hub/README.md](hub/README.md)) is the home of the team's shared
+knowledge. Each PC syncs with it by hand.
+
+| Lives on the hub | Detail |
+|---|---|
+| Users | Three roles: **administrador** (everything), **editor** (edits the team library, contributes facts and notes) and **lector** (receives only) |
+| Library | Team skills (with their files) and agents, with version history |
+| Projects | A name plus the GitHub repos that form it, with no paths, and who can see each one |
+| Facts and notes | Distilled facts and saved notes of each project, with their author. Prompts, answers and tool calls never leave the PC |
+| Activity reports | Per member, project and day or session: counts, changed files, commits, command kinds, facts and a short summary |
+| Events | What changed and who did it, shown to the administrator |
+
+**Administrator.** Deploy the hub; it prints an administrator key and a recovery code once. In
+**Biblioteca → Equipo → Soy el administrador**, connect with the key: your library moves to the
+team copy (with a backup) and is uploaded. Share a local named project (**Proyectos**) and its
+repos become a team project. Choose who sees it, and invite people as editors or readers with a
+link.
+
+**Invited people.** The link shows the folder structure and the exact `git clone` commands to
+mirror the administrator's layout (for example `~/toc/miapp/backend` ← `toc/miapp.api`), and how
+to install and join in one step: `node bin/install.js --join "<link>" --name "Ana"`. Agents RAM
+finds the clones (in that layout or anywhere it has seen them), turns each team project into a
+local named project so its repos share memory, and places teammates' facts and notes in the right
+repo, labelled with their author.
+
+**Teams, projects and who sees what.** Everyone invited belongs to the **General** team. The
+administrator can create specific teams (for example *Backend*) and invite people straight into
+them. Each project has its own page (**Equipo → Ver y gestionar**) showing everything it
+shares (repos with their local status, shared folders and their files, and the facts and notes
+with author and date), who sees it (the whole General team, specific teams or individual
+people), a button to add someone new to that project, and **Sincronizar** for that project only
+(its facts, notes and folders, nothing else). Members get the same page without the access
+section. Each item of the team library reaches the whole team by default; the administrator can
+limit it to some teams or people from the library editor (**Llega a**). When someone loses
+access, the item disappears from their clients on their next sync.
+
+**What each project shares** is chosen with checkboxes on its page (**Proyectos → project →
+En el equipo**): facts, notes, conversation memories (prompts and answers, off by default),
+files (shared folders) and agent documents. The hub enforces it for everyone: an unchecked kind
+is neither uploaded nor delivered, and what was already shared stays on the hub in case it is
+checked again. Commands and tool calls are never shared. The same section lists, row by row, what
+is shared and what stays on the PC (repos, folders, and memories with uploaded and pending
+counts), and the project's members with the reason each one sees it.
+
+**Agent documents.** Under each named project in **Proyectos** there is a file explorer with the
+Markdown the agents write in `.ai/` (the project's and each repo's: specs, plans, reviews, QA,
+decisions). Click to read it formatted or edit it, create new ones, and **Sincronizar** to
+upload your changes and download the team's. Documents carry a version: concurrent edits become a
+conflict you resolve by keeping the team's version or uploading yours. Readers receive them but
+do not upload.
+
+**Activity reports.** Each invited person's PC builds a report of what they did with agents in
+each team project, **per day** or **per session** (the administrator picks it per project, next
+to the share checkboxes, or turns it off). A report counts sessions, agents used and requests made,
+lists the files the agents changed (relative to the project), the person's git commits in the
+project's repos (by their `user.email`), commands counted by kind only (`npm ×3`, never arguments)
+and the facts of those sessions, plus a 2-4 bullet summary written by the local model when Ollama
+is available (`AGENTS_RAM_REPORT_SUMMARY=0` turns it off). The text of prompts and answers never
+leaves the PC. Reports are sent on sync; a day is rebuilt whole if more work lands on it. The
+administrator reads them in the project's page (**Proyectos → project → En el equipo →
+Reportes de actividad**, filtered by member and period) and across projects in **Equipo**.
+Each member sees exactly what is reported about them in the same section of their project page.
+
+**Projects grow.** When the administrator clones another repo into the folder of a shared project,
+the next sync adds it to the team project as *required* (it can be switched to optional), and
+everyone else's sync tells them to clone it, with the exact command. The administrator can also
+share **folders** that are not repos (documents, designs…) in a project: they are uploaded on sync
+and everyone who sees the project downloads them into their project folder. A file someone changed
+locally is never overwritten; they are told instead.
+
+**Sync** (**Sincronizar ahora**, `node bin/team.js sync`, or the top-bar menu) uploads your
+library changes and your projects' facts and notes, and downloads everyone else's. Library edits
+carry a version: if someone changed the same item first, it becomes a conflict you resolve by
+keeping theirs or uploading yours. The administrator gets a desktop notification (top-bar icon,
+every 5 minutes) and a list of unread **Novedades** when someone joins, edits the library or adds
+notes.
+
+**Backup and recovery.** Everything lives in the hub's database, which keeps a daily copy (last
+14). The administrator can also download a full JSON backup to the PC. If the administrator's PC
+dies: `node bin/team.js restore <hub> <recovery-code>` on a new PC (or **Recuperar el
+administrador** in the dashboard) brings back the role, the library and the projects, and issues
+a new recovery code. The old PC's key stops working.
+
+**Relevant information (administrator only).** The **Información** tab, visible only on the
+administrator's PC, holds what must survive a lost PC: server access, business decisions,
+contacts, deployment procedures, with attachments. Each entry is encrypted on the PC
+(AES-256-GCM, key derived with scrypt from a passphrase only the administrator knows) before it
+is backed up to the hub, which stores ciphertext only, titles included. Editors and readers have
+no access. On a new PC: `restore` with the recovery code, then unlock with the passphrase. If the
+passphrase is lost, nobody can recover the content, not even from the server.
+
+Keys live in `team.json` (mode 600) and never reach the browser. The hub stores only hashes of
+keys, invitation codes and the recovery code. Terminal: `node bin/team.js status | sync | guide |
+resolve | connect | restore | share | share-folder | unshare-folder | required | invite | users |
+projects | invites | events | role | revoke-user | backup | join | leave`.
 
 ### Obsidian export
 
@@ -394,11 +611,13 @@ There is no config file. Environment variables:
 |---|---|---|
 | `AGENTS_RAM_DB_DIR` | `~/.local/share/agents-ram` (under `$XDG_DATA_HOME` if set) | Where the database and the error log live |
 | `AGENTS_RAM_VIEWER_PORT` | `4317` | Dashboard port |
+| `AGENTS_RAM_LIBRARY_DIR` | `<DB_DIR>/library` | Global skills and agents library |
 | `AGENTS_RAM_PRUNE_DAYS` | unset | Opt-in: delete `tool_use` rows older than N days (min 7) at session start |
 | `AGENTS_RAM_SOURCE` | from the MCP client's name | Force the `source` recorded by the MCP server |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama endpoint |
 | `AGENTS_RAM_DISTILL_MODEL` | `qwen2.5:7b` | Ollama model that distils sessions into facts |
 | `AGENTS_RAM_DISTILL` | unset | `0` turns off distillation at session start |
+| `AGENTS_RAM_REPORT_SUMMARY` | unset | `0` leaves out the local-model summary in team activity reports |
 
 Tuning constants, as plain values in the code:
 
@@ -418,7 +637,9 @@ Tuning constants, as plain values in the code:
 
 - **Local storage only.** Everything is in `~/.local/share/agents-ram/memory.db`. Nothing is
   uploaded. The only outbound requests go to your local Ollama, and only if it is installed.
-- **The dashboard** listens on `127.0.0.1` only.
+- **The dashboard** listens on `127.0.0.1` only, and answers only requests whose `Host` is
+  itself. The library endpoints that write also require a JSON body and a same-origin `Origin`,
+  so a web page you visit cannot change your skills or agents.
 - **`<private>` tags.** Text wrapped in `<private>...</private>` in a prompt or an answer is
   replaced with `[redacted]` before it is written.
 - **Automatic secret redaction** before anything is stored: keys with known prefixes (`sk-`,
@@ -470,15 +691,25 @@ agents-ram/
 │   ├── summarize.js        summaries, secret redaction, term extraction, dedupe
 │   ├── graph.js            similarity graph for the dashboard and the Obsidian export
 │   ├── install.js          config merging logic used by bin/install.js
+│   ├── library.js          global skills/agents: storage, per-client translation, sync, import
+│   ├── repos.js            git repo detection from .git/config (no git binary, no URLs exposed)
+│   ├── projects.js         Proyectos tab: folders, detected repos, naming suggestions
+│   ├── team.js             team client: hub API, publishing, read-only team library
 │   └── paths.js            data location and environment variables
 ├── bin/
 │   ├── install.js          register / unregister in Claude Code, Codex and Cursor
 │   ├── mcp.js              MCP server (stdio, no dependencies)
 │   ├── doctor.js           health check
+│   ├── library.js          global skills and agents from the terminal
+│   ├── desktop.js          Linux desktop app: systemd service, top-bar icon, app launcher
+│   ├── tags.js             named projects (tags) from the terminal
+│   ├── team.js             team: connect, publish, invite, join, pull
 │   ├── search.js           terminal search
 │   ├── viewer.js           dashboard server
 │   └── backfill-embeddings.js, prune.js, scrub.js, export-obsidian.js
 ├── viewer/                 dashboard front end (plain HTML, CSS and JS)
+├── desktop/                top-bar icon (tray.py, StatusNotifierItem over D-Bus) and its icons
+├── hub/                    team server (own package.json, Dockerfile, docker-compose + Caddy)
 └── test/                   node:test suites
 ```
 
@@ -493,10 +724,12 @@ npm test
 
 The tests use a temporary database and never touch your memory. They cover redaction, search and
 scoping, retention, the client adapters (including the real hooks run with Cursor and Codex
-payloads), the MCP server over stdio and the installer's config merging.
+payloads), the MCP server over stdio, the installer's config merging and the skills/agents
+library (with a temporary home, so your clients are never touched).
 
 ## Uninstall
 
+1. `node bin/desktop.js --uninstall` removes the desktop app, if you installed it.
 1. `node bin/install.js --uninstall` removes the hooks and the MCP server from every client and
    leaves everything else in their configs untouched.
 2. Delete `~/.local/share/agents-ram/` to erase all stored memory.
