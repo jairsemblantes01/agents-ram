@@ -308,7 +308,6 @@ Eres un agente que ...
     $('#lib-dest-wrap').hidden = !(state.isNew && canTeam);
     if (state.isNew && canTeam) $('#lib-dest').value = 'team';
     $('#lib-move').hidden = !(canTeam && source === 'personal' && !state.isNew);
-    $('#lib-team').hidden = true;
     $('#lib-content').readOnly = readOnly;
     $('#lib-name').readOnly = readOnly;
     $('#lib-save').hidden = readOnly;
@@ -486,7 +485,6 @@ Eres un agente que ...
       $('#lib-empty').hidden = which !== 'empty';
       $('#lib-editor').hidden = which !== 'editor';
       $('#lib-upload').hidden = which !== 'upload';
-      $('#lib-team').hidden = which !== 'team';
       if (which !== 'editor') { state.current = null; state.dirty = false; renderList(); }
     },
     async ensureLoaded() {

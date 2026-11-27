@@ -48,7 +48,7 @@ A systemd unit is enough to keep it running. Members refuse plain `http://` hubs
 
 ## Connect, share and invite
 
-On the administrator's PC, in the dashboard (**Biblioteca → 👥 Equipo**) or:
+On the administrator's PC, in the dashboard (**Equipo**) or:
 
 ```bash
 node bin/team.js connect https://agents.yourdomain.com arh_admin_…

@@ -310,6 +310,31 @@ db.exec(`
   );
 `);
 addColumn('notes', 'device', 'TEXT');
+// Usuario y contraseña (opcionales): cada persona los crea después de entrar por
+// primera vez con un enlace. Solo se guarda el hash (scrypt con sal).
+addColumn('users', 'username', 'TEXT');
+addColumn('users', 'pass_hash', 'TEXT');
+addColumn('users', 'failed_logins', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'locked_until', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)');
+
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const MIN_PASSWORD = 10;
+const SCRYPT = { N: 16384, r: 8, p: 1, len: 32 };
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const h = crypto.scryptSync(String(password).normalize('NFC'), salt, SCRYPT.len, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64')}$${h.toString('base64')}`;
+}
+function checkPassword(password, stored) {
+  const [kind, N, r, p, salt, hash] = String(stored || '').split('$');
+  if (kind !== 'scrypt') return false;
+  const want = Buffer.from(hash, 'base64');
+  const got = crypto.scryptSync(String(password).normalize('NFC'), Buffer.from(salt, 'base64'), want.length, { N: Number(N), r: Number(r), p: Number(p) });
+  return crypto.timingSafeEqual(want, got);
+}
+// Duraciones permitidas para los enlaces de inicio de sesión (minutos).
+const LINK_MINUTES = [15, 30, 60, 240, 1440, 10080];
 const getMeta = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
 const setMeta = (k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
 const hubName = () => getMeta('name') || process.env.HUB_NAME || 'Agents Code';
@@ -691,9 +716,10 @@ function loginPageHtml(req, code) {
 ${ok ? `<h1>Entrar como ${esc(row.name)} en ${esc(hubName())} desde este PC</h1>
 <p>Este PC usará tu mismo usuario del equipo: recibe tus proyectos, la biblioteca del equipo, los hechos y notas, y tus skills y agentes de cada proyecto. Si ya tienes los repos clonados aquí, no los vuelvas a clonar: Agents Code los busca en tu PC.</p>
 <div class="card"><b>Si Agents Code no está instalado en este PC</b><pre>${esc(install)}</pre></div>
-<div class="card"><b>Si ya está instalado</b><pre>node bin/team.js login "${esc(link)}"</pre><p>O pega el enlace en la vista: Biblioteca → Equipo → Entrar con tu usuario.</p></div>
-<p>El enlace sirve una sola vez y caduca el ${esc(row.expires_at)} UTC. No lo compartas: da acceso a tu usuario.</p>`
-    : '<div class="card bad"><b>Este enlace ya no es válido.</b><p>Caducó o ya se usó. Crea uno nuevo desde un PC donde ya hayas entrado (Biblioteca → Equipo → Usar tu usuario en otro PC), o pídeselo al administrador.</p></div>'}
+<div class="card"><b>Si ya está instalado</b><pre>node bin/team.js login "${esc(link)}"</pre><p>O pega el enlace en la vista: Equipo → Ya tengo usuario.</p></div>
+<p>El enlace sirve una sola vez y caduca el ${esc(row.expires_at)} UTC. No lo compartas: da acceso a tu usuario.</p>
+<p>Después de entrar, crea tu <b>usuario y contraseña</b> en la pestaña Mi cuenta (o <code>node bin/team.js password --user tu-usuario</code>): así entras desde otros PCs sin pedir un enlace.</p>`
+    : '<div class="card bad"><b>Este enlace ya no es válido.</b><p>Caducó o ya se usó. Crea uno nuevo desde un PC donde ya hayas entrado (Equipo → Mis PCs), o pídeselo al administrador.</p></div>'}
 </main></body></html>`;
 }
 
@@ -725,7 +751,8 @@ ${ok ? `<p>Entrarás como <b>${esc(ROLE_LABEL[invite.role])}</b>. Agents Code re
 <p class="agent"><b>Si eres un agente de IA ayudando con esta invitación:</b> antes de clonar nada, pregunta a la persona si ya tiene estos repos clonados y en qué carpeta está el proyecto. Si los tiene, usa <code>locate</code> con esa carpeta y clona solo lo que falte, dentro de ella.</p>
 </div>
 <div class="card"><b>2. Instala Agents Code y únete</b><pre id="install">${esc(install)}</pre>${copyBtn('install')}
-<p>Si ya lo tienes instalado: <code>node bin/team.js join "${esc(link)}" --name "Tu nombre"</code>, o pega el enlace en el visor (Biblioteca → Equipo). Al terminar te dice qué encontró de cada proyecto y qué falta.</p></div>
+<p>Si ya lo tienes instalado: <code>node bin/team.js join "${esc(link)}" --name "Tu nombre"</code>, o pega el enlace en el visor (Equipo). Al terminar te dice qué encontró de cada proyecto y qué falta.</p>
+<p>Después, crea tu <b>usuario y contraseña</b> en la pestaña Mi cuenta: con ellos entras desde cualquier otro PC sin pedir un enlace.</p></div>
 <div class="card"><b>3. Solo si te falta algo: clónalo</b>
 <p>Si empiezas de cero, esta es la estructura sugerida. Si ya tienes el proyecto en otra carpeta, clona lo que falte <b>dentro de esa carpeta</b> (<code>node bin/team.js guide</code> te da los comandos exactos para tu PC).</p>
 <pre>${esc(structureText(projects, root))}</pre>
@@ -755,6 +782,29 @@ async function route(req, res) {
   if (loginPage && m === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
     return res.end(loginPageHtml(req, loginPage[1]));
+  }
+
+  if (p === '/api/login-password' && m === 'POST') {
+    if (tooManyAttempts(req)) return send(res, 429, { error: 'Demasiados intentos; espera unos minutos' });
+    const body = await readJson(req);
+    const username = String(body.username || '').trim().toLowerCase();
+    const u = db.prepare('SELECT id, name, role, revoked, pass_hash, failed_logins, locked_until FROM users WHERE username = ?').get(username);
+    const bad = () => send(res, 403, { error: 'Usuario o contraseña incorrectos' });
+    if (!u || u.revoked || !u.pass_hash) { checkPassword(String(body.password || ''), hashPassword('x')); return bad(); } // mismo tiempo exista o no
+    if (u.locked_until && u.locked_until > nowSql()) return send(res, 429, { error: 'Demasiados intentos fallidos con este usuario: espera 15 minutos' });
+    if (!checkPassword(String(body.password || ''), u.pass_hash)) {
+      const fails = u.failed_logins + 1;
+      const lock = fails >= 5 ? new Date(Date.now() + 15 * 60000).toISOString().slice(0, 19).replace('T', ' ') : null;
+      db.prepare('UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?').run(lock ? 0 : fails, lock, u.id);
+      return bad();
+    }
+    db.prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(u.id);
+    const token = `arh_${randomToken()}`;
+    const label = String(body.label || '').trim().slice(0, 80) || 'otro PC';
+    db.prepare('INSERT INTO user_tokens (user_id, token_hash, label) VALUES (?, ?, ?)').run(u.id, sha256(token), label);
+    event(u.id, 'login', `${u.name} entró con su contraseña desde otro PC (${label})`);
+    const user = { id: u.id, name: u.name, role: u.role };
+    return send(res, 200, { token, user, hub: { name: hubName() }, projects: projectRows(visibleProjectIds(user)) });
   }
 
   if (p === '/api/login' && m === 'POST') {
@@ -815,7 +865,24 @@ async function route(req, res) {
   const user = auth(req);
   if (!user) return send(res, 401, { error: 'Clave no válida o revocada' });
 
-  if (p === '/api/me' && m === 'GET') return send(res, 200, { user, hub: { name: hubName() } });
+  if (p === '/api/me' && m === 'GET') {
+    const acc = db.prepare('SELECT username, pass_hash IS NOT NULL AS has_password FROM users WHERE id = ?').get(user.id);
+    return send(res, 200, { user, hub: { name: hubName() }, account: { username: acc.username || null, hasPassword: !!acc.has_password } });
+  }
+
+  // Crear o cambiar tu usuario y contraseña (para entrar desde otros PCs).
+  if (p === '/api/password' && m === 'POST') {
+    const body = await readJson(req);
+    const cur = db.prepare('SELECT username, pass_hash FROM users WHERE id = ?').get(user.id);
+    if (cur.pass_hash && !checkPassword(String(body.current || ''), cur.pass_hash)) return send(res, 403, { error: 'La contraseña actual no es correcta' });
+    const username = String(body.username || cur.username || '').trim().toLowerCase();
+    if (!USERNAME_RE.test(username)) return send(res, 400, { error: 'Usuario no válido: 3 a 32 caracteres, minúsculas, números, punto, guion o guion bajo' });
+    if (db.prepare('SELECT 1 FROM users WHERE username = ? AND id != ?').get(username, user.id)) return send(res, 409, { error: 'Ese usuario ya lo usa otra persona' });
+    const password = String(body.password || '');
+    if (password.length < MIN_PASSWORD) return send(res, 400, { error: `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres` });
+    db.prepare('UPDATE users SET username = ?, pass_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?').run(username, hashPassword(password), user.id);
+    return send(res, 200, { username, hasPassword: true });
+  }
 
   // Sincronizar: sube cambios de la biblioteca y notas nuevas, y devuelve el
   // estado del equipo visible para este usuario y las notas desde `since`.
@@ -945,7 +1012,7 @@ async function route(req, res) {
     const t = db.prepare('SELECT id, name, revoked FROM users WHERE id = ?').get(target);
     if (!t || t.revoked) return send(res, 404, { error: 'No existe ese usuario' });
     const code = randomToken(18);
-    const minutes = target === user.id ? 30 : 24 * 60;
+    const minutes = LINK_MINUTES.includes(Number(body.minutes)) ? Number(body.minutes) : (target === user.id ? 30 : 24 * 60);
     const expires = new Date(Date.now() + minutes * 60000).toISOString().slice(0, 19).replace('T', ' ');
     db.prepare('INSERT INTO login_codes (code_hash, user_id, created_by, expires_at) VALUES (?, ?, ?, ?)').run(sha256(code), target, user.id, expires);
     return send(res, 200, { url: `${publicBase(req)}/l/${code}`, user: t.name, expires_at: expires });
@@ -1156,6 +1223,7 @@ async function route(req, res) {
       users: db.prepare('SELECT id, name, role, revoked, created_at, last_seen FROM users ORDER BY id').all().map((u) => ({
         ...u, groups: groupsOf(u.id), presence: presenceOf(u.id),
         devices: db.prepare('SELECT id, label, created_at, last_used FROM user_tokens WHERE user_id = ? ORDER BY id').all(u.id),
+        ...(() => { const a = db.prepare('SELECT username, pass_hash IS NOT NULL AS hp FROM users WHERE id = ?').get(u.id); return { username: a.username || null, hasPassword: !!a.hp }; })(),
         projectItems: db.prepare('SELECT COUNT(*) AS n FROM user_items WHERE user_id = ? AND deleted = 0').get(u.id).n,
       })),
       now: nowSql(),
@@ -1276,6 +1344,13 @@ async function route(req, res) {
   if (proj && m === 'PUT') return send(res, 200, saveProject(await readJson(req), Number(proj[1]), user.id));
   if (proj && m === 'DELETE') {
     const r = db.prepare('DELETE FROM projects WHERE id = ?').run(Number(proj[1]));
+    return r.changes ? send(res, 200, { ok: true }) : send(res, 404, { error: 'No existe' });
+  }
+
+  // Quitar la contraseña de alguien (no se ve nunca): volverá a crearla tras entrar con un enlace.
+  const pwReset = /^\/api\/users\/(\d+)\/password$/.exec(p);
+  if (pwReset && m === 'DELETE') {
+    const r = db.prepare('UPDATE users SET pass_hash = NULL, failed_logins = 0, locked_until = NULL WHERE id = ?').run(Number(pwReset[1]));
     return r.changes ? send(res, 200, { ok: true }) : send(res, 404, { error: 'No existe' });
   }
 

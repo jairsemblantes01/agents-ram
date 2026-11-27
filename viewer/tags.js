@@ -117,7 +117,7 @@
         say('Buscando…', '');
         try {
           const r = (await api('POST', '/api/team/discover', {})).find((x) => x.id === p.id);
-          if (!r || !r.found.length) return say('No encontré sus repos en este PC. Indica la carpeta, o clónalos (Biblioteca → Equipo te da los comandos).', 'bad');
+          if (!r || !r.found.length) return say('No encontré sus repos en este PC. Indica la carpeta, o clónalos (Equipo te da los comandos).', 'bad');
           await refresh();
         } catch (e) { say(e.message, 'bad'); }
       });

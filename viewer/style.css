@@ -239,14 +239,14 @@ main { padding: 16px 24px 60px; max-width: 900px; margin: 0 auto; }
 .lib-side { border-right: 1px solid var(--border); padding: 16px; overflow: auto; max-height: calc(100vh - 118px); }
 .lib-side h4 { margin: 18px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
 .lib-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.lib button, .lib-actions button {
+.lib button, .lib-actions button, .team-page button {
   background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 6px;
   padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer;
 }
-.lib button:hover:not(:disabled) { border-color: var(--accent); }
-.lib button:disabled { opacity: .5; cursor: default; }
-.lib button.primary { background: var(--accent); color: #0b1020; border-color: var(--accent); font-weight: 600; }
-.lib button.danger { color: #ff8a8a; }
+.lib button:hover:not(:disabled), .team-page button:hover:not(:disabled) { border-color: var(--accent); }
+.lib button:disabled, .team-page button:disabled { opacity: .5; cursor: default; }
+.lib button.primary, .team-page button.primary { background: var(--accent); color: #0b1020; border-color: var(--accent); font-weight: 600; }
+.lib button.danger, .team-page button.danger { color: #ff8a8a; }
 .lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .lib-list button {
   width: 100%; text-align: left; display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; row-gap: 1px;
@@ -268,7 +268,7 @@ main { padding: 16px 24px 60px; max-width: 900px; margin: 0 auto; }
 .lib-tag { font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
 .lib-dir { margin-top: 20px; font-size: 11px; color: var(--muted); word-break: break-all; }
 .lib-hint { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 6px 0; }
-.lib code { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+.lib code, .team-page code { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 11px; }
 
 .lib-main { padding: 20px 24px; min-width: 0; }
 .lib-empty { max-width: 560px; margin: 60px auto; color: var(--muted); line-height: 1.6; }
@@ -863,3 +863,11 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .mi-item pre { max-height: 320px; overflow: auto; background: var(--bg); padding: 10px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
 .team-repo-edit { margin: 2px 0 6px 24px; }
 .bad-text { color: #ff6b6b; }
+/* Pestaña Equipo */
+.team-page { max-width: 1040px; margin: 0 auto; padding: 20px 24px 48px; }
+.team-head { display: flex; flex-direction: column; gap: 2px; }
+.team-tabs { margin: 0; }
+.lib-team > [hidden] { display: none !important; }
+.ptabs button:hover:not(:disabled):not(.on) { border-color: transparent; }
+.team-acct { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.team-dur { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12.5px; }

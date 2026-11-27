@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Equipo: el hub es la casa del equipo (biblioteca, proyectos, usuarios,
-// hechos y notas). Se sincroniza a mano. También desde el visor: Biblioteca → 👥 Equipo.
+// hechos y notas). Se sincroniza a mano. También desde el visor: Equipo.
 //
 //   node bin/team.js status
 //   node bin/team.js sync                                   subir lo tuyo y bajar lo del equipo
@@ -24,7 +24,38 @@
 require('../lib/node-check').requireNode();
 const team = require('../lib/team');
 
-const FLAGS = /^--(name|note|days|uses|role|projects|dir|to|client|cwd)$/;
+const FLAGS = /^--(name|note|days|uses|role|projects|dir|to|client|cwd|minutes|hub|user)$/;
+// Pide algo sin mostrarlo en pantalla (contraseñas). Con la entrada redirigida,
+// lee la primera línea. Nunca se pasa una contraseña como argumento: quedaría
+// en el historial de la terminal.
+function askHidden(question) {
+  return new Promise((resolve) => {
+    const stdin = process.stdin;
+    if (!stdin.isTTY) {
+      let data = '';
+      stdin.setEncoding('utf8');
+      stdin.on('data', (c) => { data += c; });
+      stdin.on('end', () => resolve(data.split(/\r?\n/)[0]));
+      return;
+    }
+    process.stdout.write(question);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    let value = '';
+    const done = () => { stdin.setRawMode(false); stdin.pause(); stdin.off('data', onData); process.stdout.write('\n'); resolve(value); };
+    function onData(chunk) {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n' || ch === '\u0004') return done();
+        if (ch === '\u0003') { process.stdout.write('\n'); process.exit(130); }
+        if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1); else value += ch;
+      }
+      return undefined;
+    }
+    stdin.on('data', onData);
+  });
+}
+
 const flag = (args, name, fallback = null) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : fallback; };
 const ids = (s) => String(s || '').split(',').map(Number).filter(Number.isInteger).filter((n) => n > 0);
 
@@ -114,9 +145,30 @@ async function main(args) {
       for (const p of r.found || []) log(`  📁 ${p.name} → ${p.folder}${p.foundNow ? '  (ya lo tenías: se usa esta carpeta)' : ''}${p.missing.length ? `  · falta: ${p.missing.map((m) => m.path).join(', ')}` : ''}`);
       return log('Ver lo que falta clonar: node bin/team.js guide');
     }
+    case 'password': {
+      // Crear o cambiar tu usuario y contraseña (para entrar desde otros PCs sin enlace).
+      const acct = await team.account();
+      const username = flag(args, '--user') || acct.username || a;
+      if (!username) throw new Error('Indica tu usuario: node bin/team.js password --user <usuario>');
+      const current = acct.hasPassword ? await askHidden('Contraseña actual: ') : undefined;
+      const password = await askHidden('Contraseña nueva (mínimo 10 caracteres): ');
+      if (process.stdin.isTTY && (await askHidden('Repítela: ')) !== password) throw new Error('Las contraseñas no coinciden');
+      const r = await team.setPassword({ username, password, current });
+      return log(`Listo: entras desde otros PCs con el usuario «${r.username}» y tu contraseña.`);
+    }
+    case 'login-user': {
+      // Entrar con usuario y contraseña: login-user <dirección-del-equipo> <usuario> (la contraseña se pide).
+      if (!a || !b) throw new Error('Usa: node bin/team.js login-user <dirección-del-equipo> <usuario>');
+      const password = await askHidden(`Contraseña de ${b}: `);
+      const r = await team.loginPassword(a, b, password, { workspace: flag(args, '--dir') || undefined });
+      log(`✓ Entraste como ${r.name} (${team.ROLE_LABEL[r.role]}) en «${team.status().hubName}».`);
+      for (const p of r.found || []) log(`  📁 ${p.name} → ${p.folder}${p.missing.length ? `  · falta: ${p.missing.map((m) => m.path).join(', ')}` : ''}`);
+      return log('Ver lo que falta clonar: node bin/team.js guide');
+    }
     case 'login-link': {
       // Enlace para entrar con tu usuario en otro PC (o, si eres administrador, `login-link <id-usuario>`).
-      const r = await team.createLoginLink(a || null);
+      // --minutes 15 | 30 | 60 | 240 | 1440 | 10080 (por defecto 30; 1 día si es para otra persona).
+      const r = await team.createLoginLink(a || null, flag(args, '--minutes'));
       log(`Enlace para ${r.user} (sirve una vez, caduca ${r.expires_at} UTC):\n  ${r.url}`);
       return log(`En el otro PC: node bin/team.js login "${r.url}"  (o node bin/install.js --login "${r.url}")`);
     }

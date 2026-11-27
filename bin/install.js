@@ -9,6 +9,8 @@
 //   node bin/install.js --join <enlace> --name "Tu nombre"
 //                                          instala, se une al equipo y muestra qué carpetas y repos tener
 //   node bin/install.js --login <enlace>   instala y entra con tu usuario (otro PC tuyo)
+//   node bin/install.js --hub <dirección> --user <usuario>
+//                                          instala y entra con tu usuario y contraseña (se pide oculta)
 //   node bin/install.js --no-local-ai      instala con el modelo local (Ollama) apagado,
 //                                          para PCs que no pueden correrlo
 require('../lib/node-check').requireNode();
@@ -27,7 +29,7 @@ const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
 const DIRS = { claude: '.claude', codex: '.codex', cursor: '.cursor' };
 
 function parseArgs(argv) {
-  const args = { client: null, dryRun: false, uninstall: false, join: null, name: null, noLocalAi: false, login: null };
+  const args = { client: null, dryRun: false, uninstall: false, join: null, name: null, noLocalAi: false, login: null, hub: null, user: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--client') args.client = argv[++i];
     else if (argv[i] === '--dry-run') args.dryRun = true;
@@ -35,6 +37,8 @@ function parseArgs(argv) {
     else if (argv[i] === '--join') args.join = argv[++i];
     else if (argv[i] === '--name') args.name = argv[++i];
     else if (argv[i] === '--login') args.login = argv[++i];
+    else if (argv[i] === '--hub') args.hub = argv[++i];
+    else if (argv[i] === '--user') args.user = argv[++i];
     else if (argv[i] === '--no-local-ai' || argv[i] === '--sin-ollama') args.noLocalAi = true;
     else throw new Error(`Opción desconocida: ${argv[i]}`);
   }
@@ -151,12 +155,31 @@ async function localAi(args) {
   console.log('    Si el PC va lento con el modelo grande: node bin/local-ai.js off hechos');
 }
 
+// Contraseña sin eco en la terminal (nunca como argumento).
+function askPassword(question) {
+  return new Promise((resolve) => {
+    const stdin = process.stdin;
+    if (!stdin.isTTY) { let d = ''; stdin.setEncoding('utf8'); stdin.on('data', (c) => { d += c; }); stdin.on('end', () => resolve(d.split(/\r?\n/)[0])); return; }
+    process.stdout.write(question);
+    stdin.setRawMode(true); stdin.resume(); stdin.setEncoding('utf8');
+    let v = '';
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n' || ch === '\u0004') { stdin.setRawMode(false); stdin.pause(); stdin.off('data', onData); process.stdout.write('\n'); resolve(v); return; }
+        if (ch === '\u0003') { process.stdout.write('\n'); process.exit(130); }
+        if (ch === '\u007f' || ch === '\b') v = v.slice(0, -1); else v += ch;
+      }
+    };
+    stdin.on('data', onData);
+  });
+}
+
 // Entrar con tu usuario (otro PC tuyo): como unirse, pero sin crear un usuario nuevo.
 async function loginTeam(args) {
-  if (!args.login || args.uninstall || args.dryRun) return;
+  if ((!args.login && !(args.hub && args.user)) || args.uninstall || args.dryRun) return;
   const team = require('../lib/team');
   console.log('\nEquipo');
-  const r = await team.login(args.login);
+  const r = args.login ? await team.login(args.login) : await team.loginPassword(args.hub, args.user, await askPassword(`  Contraseña de ${args.user}: `));
   console.log(`  ✓ entraste como ${r.name} (${team.ROLE_LABEL[r.role]}) en «${team.status().hubName}»`);
   for (const p of r.guide) {
     console.log(`  📁 ${p.name} → ${p.folder}`);

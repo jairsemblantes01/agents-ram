@@ -174,3 +174,61 @@ test('ruta manual de un repo del proyecto', async (t) => {
   assert.deepStrictEqual([r.root, r.manual], [path.join(root, 'app'), false]);
   assert.throws(() => A.team.locateRepo('web', 'nada', root), /no tiene el repo/);
 });
+
+test('usuario y contraseña: se crean tras entrar, sirven en otro PC, con bloqueo y restablecimiento; duración del enlace', async (t) => {
+  const hub = await startHub();
+  t.after(() => hub.child.kill());
+  const admin = person('admpw');
+  let A = as(admin);
+  await A.team.connectAdmin(hub.url, hub.token, admin.opts);
+  const inv = await A.team.createInvite({ role: 'editor' });
+
+  const pc1 = person('lu1');
+  let B = as(pc1);
+  await B.team.join(inv.url, 'Lucía Pérez', { ...pc1.opts, workspace: path.join(pc1.home, 'toc') });
+  assert.deepStrictEqual(await B.team.account(), { username: null, hasPassword: false });
+  await assert.rejects(B.team.setPassword({ username: 'lucia', password: 'corta' }), /al menos 10/);
+  await assert.rejects(B.team.setPassword({ username: 'L U', password: 'prueba-larga-123' }), /Usuario no válido/);
+  await B.team.setPassword({ username: 'Lucia', password: 'prueba-larga-123' });
+  assert.deepStrictEqual(await B.team.account(), { username: 'lucia', hasPassword: true });
+  // Cambiarla exige la actual.
+  await assert.rejects(B.team.setPassword({ username: 'lucia', password: 'otra-prueba-456', current: 'mala-mala-mala' }), /actual no es correcta/);
+  // El nombre de usuario no se puede repetir.
+  A = as(admin);
+  await assert.rejects(A.team.setPassword({ username: 'lucia', password: 'admin-prueba-789' }), /ya lo usa otra persona/);
+
+  // Otro PC: entra con usuario y contraseña (sin enlace).
+  const pc2 = person('lu2');
+  let C = as(pc2);
+  await assert.rejects(C.team.loginPassword(hub.url, 'lucia', 'incorrecta-000'), /Usuario o contraseña incorrectos/);
+  await assert.rejects(C.team.loginPassword(hub.url, 'nadie', 'prueba-larga-123'), /Usuario o contraseña incorrectos/);
+  const r = await C.team.loginPassword(hub.url, 'LUCIA', 'prueba-larga-123', pc2.opts);
+  assert.deepStrictEqual([r.name, r.role], ['Lucía Pérez', 'editor']);
+  assert.strictEqual(C.team.readConfig().via, 'login');
+  A = as(admin);
+  let u = (await A.team.adminState()).users.find((x) => x.name === 'Lucía Pérez');
+  assert.deepStrictEqual([u.username, u.hasPassword, u.devices.length], ['lucia', true, 1]);
+  assert.ok((await A.team.events()).events.some((e) => /entró con su contraseña desde otro PC/.test(e.summary)));
+
+  // 5 intentos fallidos bloquean el usuario 15 minutos (aunque luego acierte).
+  const pc3 = person('lu3');
+  let D = as(pc3);
+  for (let i = 0; i < 5; i += 1) await assert.rejects(D.team.loginPassword(hub.url, 'lucia', `mala-${i}-xxxxxx`), /incorrectos/);
+  await assert.rejects(D.team.loginPassword(hub.url, 'lucia', 'prueba-larga-123'), /espera 15 minutos/);
+
+  // El administrador le quita la contraseña: ya no entra con ella; con un enlace sí, y la vuelve a crear.
+  A = as(admin);
+  await A.team.resetPassword(u.id);
+  u = (await A.team.adminState()).users.find((x) => x.name === 'Lucía Pérez');
+  assert.strictEqual(u.hasPassword, false);
+  // Duración elegida del enlace (4 horas).
+  const link = await A.team.createLoginLink(u.id, 240);
+  const mins = (Date.parse(`${link.expires_at.replace(' ', 'T')}Z`) - Date.now()) / 60000;
+  assert.ok(mins > 235 && mins <= 240, `dura 4 horas (${mins})`);
+  D = as(person('lu4'));
+  await assert.rejects(D.team.loginPassword(hub.url, 'lucia', 'prueba-larga-123'), /incorrectos|espera/);
+  await D.team.login(link.url);
+  await D.team.setPassword({ username: 'lucia', password: 'nueva-prueba-999' });
+  assert.deepStrictEqual(await D.team.account(), { username: 'lucia', hasPassword: true });
+});
+

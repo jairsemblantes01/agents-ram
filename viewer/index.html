@@ -19,23 +19,25 @@
       <select id="source-select" aria-label="Cliente"><option value="">Todos los clientes</option></select>
       <input id="search-input" type="search" placeholder="Buscar en la memoria… (busqueda hibrida)" />
     </div>
-    <button id="sync-all" class="sync-all" type="button" title="Sincroniza todo: equipo, documentos de los agentes y biblioteca en tus agentes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#refresh-cw"></use></svg><span>Sincronizar</span></button>
+    <button id="sync-all" class="sync-all" type="button" title="Sincroniza todo: equipo, documentos de los agentes y biblioteca en tus agentes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#refresh-cw"></use></svg><span>Sincronizar</span></button>
   </header>
 
   <nav class="tabs">
-    <button class="tab active" data-view="tags-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#folder"></use></svg> Proyectos</button>
-    <button class="tab" data-view="library-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#library"></use></svg> Biblioteca</button>
-    <button class="tab" data-view="vault-view" id="vault-tab" hidden title="Solo para el administrador del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#lock"></use></svg> Información</button>
-    <button id="bell-btn" class="bell-btn" type="button" hidden title="Novedades del equipo" aria-label="Novedades del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#bell"></use></svg><span id="bell-count" class="bell-count" hidden></span></button>
+    <button class="tab active" data-view="tags-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#folder"></use></svg> Proyectos</button>
+    <button class="tab" data-view="library-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#library"></use></svg> Biblioteca</button>
+    <button class="tab" data-view="team-view" id="team-tab"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#users"></use></svg> Equipo</button>
+    <button class="tab" data-view="vault-view" id="vault-tab" hidden title="Solo para el administrador del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#lock"></use></svg> Información</button>
+    <button class="tab" data-view="account-view" id="account-tab" hidden title="Tu usuario y contraseña, y tus otros PCs"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#circle-user"></use></svg> Mi cuenta</button>
+    <button id="bell-btn" class="bell-btn" type="button" hidden title="Novedades del equipo" aria-label="Novedades del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#bell"></use></svg><span id="bell-count" class="bell-count" hidden></span></button>
     <div class="tabs-more">
       <button id="more-btn" class="more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" title="Más vistas">
         <span id="more-label" class="more-label"></span>
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
       </button>
       <div id="more-menu" class="more-menu" role="menu" hidden>
-        <button class="tab more-item" role="menuitem" type="button" data-view="feed-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#activity"></use></svg> Actividad</button>
-        <button class="tab more-item" role="menuitem" type="button" data-view="brain-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#brain"></use></svg> Cerebro</button>
-        <button class="tab more-item" role="menuitem" type="button" data-view="settings-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#settings"></use></svg> Ajustes</button>
+        <button class="tab more-item" role="menuitem" type="button" data-view="feed-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#activity"></use></svg> Actividad</button>
+        <button class="tab more-item" role="menuitem" type="button" data-view="brain-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#brain"></use></svg> Cerebro</button>
+        <button class="tab more-item" role="menuitem" type="button" data-view="settings-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#settings"></use></svg> Ajustes</button>
       </div>
     </div>
   </nav>
@@ -65,6 +67,14 @@
     </div>
   </div>
 
+  <div id="team-view" class="view" hidden>
+    <div class="team-page"><section id="lib-team" class="lib-team"></section></div>
+  </div>
+
+  <div id="account-view" class="view" hidden>
+    <div class="team-page"><section id="account-box" class="lib-team"></section></div>
+  </div>
+
   <div id="library-view" class="view" hidden>
     <div id="lib-overlay" class="lib-overlay" hidden><div>Suelta para subir a la biblioteca</div></div>
     <div class="lib">
@@ -72,8 +82,7 @@
         <div class="lib-actions">
           <button id="lib-new-skill" type="button">+ Skill</button>
           <button id="lib-new-agent" type="button">+ Agente</button>
-          <button id="lib-sync" type="button" title="Repartir la biblioteca a todos los clientes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#refresh-cw"></use></svg> Sincronizar</button>
-          <button id="lib-team-btn" type="button" title="Compartir tu biblioteca o recibir la de tu equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#users"></use></svg> Equipo</button>
+          <button id="lib-sync" type="button" title="Repartir la biblioteca a todos los clientes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#refresh-cw"></use></svg> Sincronizar</button>
         </div>
         <p id="lib-team-line" class="lib-team-line" hidden></p>
         <div id="lib-drop" class="lib-drop">
@@ -109,7 +118,6 @@
           <p>Lo que crees aquí se reparte a Claude Code, Cursor, Codex y OpenCode, cada uno en su formato, y queda disponible en cualquier proyecto.</p>
           <p>Elige uno a la izquierda o crea uno nuevo.</p>
         </div>
-        <section id="lib-team" class="lib-team" hidden></section>
 
         <section id="lib-upload" class="lib-upload" hidden>
           <h2>Subir a la biblioteca</h2>
@@ -166,7 +174,7 @@
       <aside class="lib-side">
         <div class="lib-actions">
           <button id="vault-new" type="button">+ Nueva</button>
-          <button id="vault-lock" type="button" title="Borra la clave de este PC: tendrás que escribir la contraseña de nuevo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#lock"></use></svg> Bloquear</button>
+          <button id="vault-lock" type="button" title="Borra la clave de este PC: tendrás que escribir la contraseña de nuevo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#lock"></use></svg> Bloquear</button>
         </div>
         <input id="vault-search" type="search" class="vault-search" placeholder="Buscar por título o etiqueta…" autocomplete="off">
         <ul id="vault-list" class="lib-list"></ul>
@@ -204,7 +212,7 @@
         </div>
 
         <section id="proj-explore" class="proj-explore" hidden>
-          <button id="proj-explore-back" type="button" class="proj-back"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#arrow-left"></use></svg> Todas las carpetas</button>
+          <button id="proj-explore-back" type="button" class="proj-back"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#arrow-left"></use></svg> Todas las carpetas</button>
           <nav id="proj-crumbs" class="proj-crumbs" aria-label="Ruta"></nav>
           <div id="proj-explore-body"></div>
         </section>
@@ -212,20 +220,20 @@
         <section id="proj-doc" class="proj-doc" hidden></section>
 
         <form id="tag-editor" class="lib-editor" hidden autocomplete="off">
-          <button id="tag-back" type="button" class="proj-back"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#arrow-left"></use></svg> Todas las carpetas</button>
+          <button id="tag-back" type="button" class="proj-back"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#arrow-left"></use></svg> Todas las carpetas</button>
           <div class="lib-editor-head">
-            <span class="lib-kind"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#folder"></use></svg> Proyecto</span>
+            <span class="lib-kind"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#folder"></use></svg> Proyecto</span>
             <input id="tag-name" type="text" placeholder="nombre del proyecto" spellcheck="false" required maxlength="40">
           </div>
           <div id="tag-tabs" class="ptabs" role="tablist" aria-label="Secciones del proyecto" hidden>
-            <button type="button" role="tab" data-ptab="share"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#refresh-cw"></use></svg> Compartir</button>
-            <button type="button" role="tab" data-ptab="members"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#users"></use></svg> Miembros<span class="ptab-dot" hidden title="Alguien tiene una sesión de agente abierta"></span></button>
-            <button type="button" role="tab" data-ptab="items"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#library"></use></svg> Skills y agentes</button>
-            <button type="button" role="tab" data-ptab="reports"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#activity"></use></svg> Reportes</button>
-            <button type="button" role="tab" data-ptab="folders"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#folder"></use></svg> Carpetas <span class="ptab-info" title="Qué carpetas forman este proyecto: las sesiones de agentes en cualquiera de ellas comparten la misma memoria, y con el equipo son donde se buscan sus repos."><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#info"></use></svg></span></button>
+            <button type="button" role="tab" data-ptab="share"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#refresh-cw"></use></svg> Compartir</button>
+            <button type="button" role="tab" data-ptab="members"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#users"></use></svg> Miembros<span class="ptab-dot" hidden title="Alguien tiene una sesión de agente abierta"></span></button>
+            <button type="button" role="tab" data-ptab="items"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#library"></use></svg> Skills y agentes</button>
+            <button type="button" role="tab" data-ptab="reports"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#activity"></use></svg> Reportes</button>
+            <button type="button" role="tab" data-ptab="folders"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#folder"></use></svg> Carpetas <span class="ptab-info" title="Qué carpetas forman este proyecto: las sesiones de agentes en cualquiera de ellas comparten la misma memoria, y con el equipo son donde se buscan sus repos."><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#info"></use></svg></span></button>
           </div>
           <div class="ppanel" data-ppanel="folders">
-          <div class="ptab-note" role="note"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#info"></use></svg>
+          <div class="ptab-note" role="note"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#info"></use></svg>
             <div><b>Para qué sirve esta pestaña.</b> Aquí decides qué carpetas forman el proyecto. Las sesiones de agentes en cualquiera de ellas (y en sus subcarpetas) comparten la misma memoria: si trabajas en un repo, el agente también recuerda lo hecho en los otros. Con el equipo, estas carpetas son donde Agents Code busca los repos del proyecto y a qué proyecto asigna hechos, documentos, reportes y presencia.
             <br><b>Guardar</b> solo hace falta si cambias el nombre o añades o quitas carpetas. <b>Eliminar</b> deshace el agrupamiento: las carpetas y su memoria no se borran.</div>
           </div>

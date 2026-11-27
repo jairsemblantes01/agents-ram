@@ -514,7 +514,7 @@ knowledge. Each PC syncs with it by hand.
 | Events | What changed and who did it, shown to the administrator |
 
 **Administrator.** Deploy the hub; it prints an administrator key and a recovery code once. In
-**Biblioteca → Equipo → Soy el administrador**, connect with the key: your library moves to the
+**Equipo → Soy el administrador**, connect with the key: your library moves to the
 team copy (with a backup) and is uploaded. Share a local named project (**Proyectos**) and its
 repos become a team project. Choose who sees it, and invite people as editors or readers with a
 link.
@@ -585,6 +585,16 @@ there, plus the team library, the facts and notes (including your own, marked as
 another PC) and your project skills and agents. Each PC sends its own activity report. The
 administrator can create such a link for anyone from **Usuarios → Enlace para entrar** (valid 24
 hours), for example after a lost PC. Your other PCs are listed there and can lose access at any time.
+
+**Username and password.** After entering for the first time (with the invitation or a login
+link), each person can create a username and password in **la pestaña Mi cuenta** (or `node bin/team.js
+password --user <name>`). From then on any other PC can enter without a link: **Equipo → Ya tengo
+usuario**, `node bin/team.js login-user <team address> <name>`, or `node bin/install.js --hub
+<address> --user <name>`. The password is asked without echo and never passed as an argument. The
+hub stores only a scrypt hash. Five wrong attempts lock the user for 15 minutes. Changing it needs the
+current one. The administrator can remove someone's password without ever seeing it, and that
+person creates a new one after entering with a link. Login links last 15 minutes, 30 minutes, 1
+hour, 4 hours, 1 day or 7 days, chosen when creating them.
 
 **Your skills and agents per project.** Each project page has a **Skills y agentes** tab for
 skills and agents that apply only to that project. They live on your PC, sync to your other PCs

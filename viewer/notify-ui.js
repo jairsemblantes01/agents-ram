@@ -13,8 +13,7 @@
 
   function openTeam() {
     closePanel();
-    document.querySelector('[data-view="library-view"]').click();
-    setTimeout(() => document.getElementById('lib-team-btn').click(), 50);
+    if (window.AgentsTeam) window.AgentsTeam.open('news');
   }
 
   // Panel desplegable de la campanita: las novedades ahí mismo, sin cambiar de pantalla.

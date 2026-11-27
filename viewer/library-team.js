@@ -1,4 +1,4 @@
-// Panel "Equipo" de la Biblioteca. El hub es la casa del equipo: biblioteca,
+// Pestaña "Equipo" (antes un panel de la Biblioteca). El hub es la casa del equipo: biblioteca,
 // proyectos (nombre + repos de GitHub), usuarios con rol, hechos y notas. Aquí
 // se sincroniza a mano, se resuelven conflictos, se ve qué carpetas y repos
 // tener, y el administrador gestiona proyectos, accesos, invitaciones,
@@ -83,13 +83,27 @@
         </div>
         <div class="team-card">
           <h3>Ya tengo usuario: entrar desde este PC</h3>
-          <p class="lib-hint">Crea el enlace en un PC donde ya entraste (Biblioteca → Equipo → Usar tu usuario en otro PC) o pídeselo al administrador. Recibirás tus proyectos, la biblioteca, los hechos y notas, y tus skills y agentes de cada proyecto.</p>
-          <label>Enlace de inicio de sesión<input id="team-login-link" type="url" placeholder="https://…/l/…" autocomplete="off" spellcheck="false"></label>
+          <p class="lib-hint">Con el usuario y la contraseña que creaste en la pestaña Mi cuenta, o con un enlace creado en un PC donde ya entraste (o por el administrador). Recibirás tus proyectos, la biblioteca, los hechos y notas, y tus skills y agentes de cada proyecto.</p>
+          <b>Con tu usuario y contraseña</b>
+          <label>Dirección del equipo<input id="team-pw-hub" type="url" placeholder="https://agents.tu-dominio.com" autocomplete="url" spellcheck="false"></label>
+          <label>Usuario<input id="team-pw-user" type="text" autocomplete="username" spellcheck="false"></label>
+          <label>Contraseña<input id="team-pw-pass" type="password" autocomplete="current-password"></label>
+          <button id="team-pw-login" type="button" class="primary">Entrar</button>
+          <b>O con un enlace de inicio de sesión</b>
+          <label>Enlace<input id="team-login-link" type="url" placeholder="https://…/l/…" autocomplete="off" spellcheck="false"></label>
           <label>Carpeta del equipo (opcional)<input id="team-login-dir" type="text" placeholder="~/nombre-del-equipo" spellcheck="false"></label>
-          <button id="team-login" type="button" class="primary">Entrar</button>
+          <button id="team-login" type="button">Entrar con el enlace</button>
           <p class="team-msg lib-msg"></p>
         </div>
       </div>`;
+    $('#team-pw-login').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/login-password', { hub: $('#team-pw-hub').value.trim(), username: $('#team-pw-user').value.trim(), password: $('#team-pw-pass').value, workspace: $('#team-login-dir').value.trim() });
+      $('#team-pw-pass').value = '';
+      state.lastSync = r;
+      const found = (r.found || []).filter((x) => x.found.length).map((x) => `«${x.name}» en ${short(x.folder)}`);
+      await afterChange(`Entraste como ${r.name} (${ROLE[r.role]}).${found.length ? ` Encontré en este PC: ${found.join(', ')}.` : ''}`);
+    }));
+    $('#team-pw-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#team-pw-login').click(); });
     $('#team-login').addEventListener('click', (e) => busy(e.target, async () => {
       const r = await api('POST', '/login', { link: $('#team-login-link').value, workspace: $('#team-login-dir').value.trim() });
       state.lastSync = r;
@@ -236,19 +250,6 @@
       ed.querySelector('.rp-auto')?.addEventListener('click', () => go(null));
       ed.querySelector('input').focus();
     }));
-    // Usar tu usuario en otro PC
-    $('#team-login-make')?.addEventListener('click', (e) => busy(e.target, async () => {
-      const r = await api('POST', '/login-link', {});
-      $('#team-login-out').innerHTML = `<p class="lib-hint">Ábrelo en el otro PC (sirve una vez, caduca ${esc(new Date(`${r.expires_at.replace(' ', 'T')}Z`).toLocaleString())}). No lo compartas: da acceso a tu usuario.</p>${copyable('login-link', r.url)}${copyable('login-cmd', `node bin/team.js login "${r.url}"`)}`;
-      $('#team-login-out').querySelectorAll('[data-copy]').forEach((c) => c.addEventListener('click', async () => {
-        const input = document.getElementById(c.dataset.copy);
-        try { await navigator.clipboard.writeText(input.value); c.textContent = '¡Copiado!'; } catch { input.select(); }
-      }));
-    }));
-    box.querySelectorAll('.team-device-rm').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
-      await api('DELETE', `/devices/${b.dataset.id}`);
-      await afterChange('Ese PC ya no puede entrar con tu usuario.');
-    })));
     box.querySelectorAll('.team-sync-project').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
       const r = await api('POST', `/projects/${b.dataset.id}/sync`, {});
       await afterChange(`«${r.projects[0] ? r.projects[0].name : 'Proyecto'}» sincronizado. ${syncResult(r)}`);
@@ -346,12 +347,12 @@
       <div class="team-card">
         <h3>Usuarios</h3>
         <table class="team-table"><tbody>${a.users.map((u) => `<tr>
-          <td><b>${esc(u.name)}</b>${u.id === a.userId ? ' <span class="proj-muted">(tú)</span>' : ''}</td>
+          <td><b>${esc(u.name)}</b>${u.id === a.userId ? ' <span class="proj-muted">(tú)</span>' : ''}${u.username ? `<div class="proj-muted">usuario: ${esc(u.username)}</div>` : '<div class="proj-muted">sin contraseña</div>'}</td>
           <td>${u.revoked ? '<span class="lib-chip conflict">revocado</span>' : `<select class="team-user-role" data-id="${u.id}" ${u.id === a.userId ? 'disabled' : ''}>${Object.entries(ROLE).filter(([k]) => k !== 'admin' || u.role === 'admin').map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</td>
           <td class="proj-muted">General${(u.groups || []).map((g) => `, ${esc((a.groups.find((x) => x.id === g) || {}).name || '')}`).join('')}</td>
           <td data-presence-user="${u.id}">${window.AgentsPresence.html(u.presence, a.now)}</td>
           <td class="proj-muted">visto ${esc(when(u.last_seen))}${(u.devices || []).length ? ` · ${u.devices.length + 1} PCs` : ''}</td>
-          <td>${!u.revoked && u.id !== a.userId ? `<button type="button" class="team-user-login" data-id="${u.id}" data-name="${esc(u.name)}" title="Para que entre desde otro PC (p. ej. si perdió el suyo). Dura 24 horas y sirve una vez.">Enlace para entrar</button> <button type="button" class="danger team-revoke-user" data-id="${u.id}">Quitar acceso</button>` : ''}</td>
+          <td>${!u.revoked && u.id !== a.userId ? `<button type="button" class="team-user-login" data-id="${u.id}" data-name="${esc(u.name)}" title="Para que entre desde otro PC (p. ej. si perdió el suyo). Sirve una vez; eliges cuánto dura.">Enlace para entrar</button>${u.hasPassword ? ` <button type="button" class="team-user-pwreset" data-id="${u.id}" data-name="${esc(u.name)}" title="No ves su contraseña: se la quitas y la vuelve a crear tras entrar con un enlace">Quitar contraseña</button>` : ''} <button type="button" class="danger team-revoke-user" data-id="${u.id}">Quitar acceso</button>` : ''}</td>
         </tr>`).join('')}</tbody></table>
         <p class="team-msg lib-msg"></p>
       </div>
@@ -383,17 +384,28 @@
   }
 
   function wireAdmin(a) {
-    box.querySelectorAll('.team-user-login').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
-      const r = await api('POST', '/login-link', { userId: Number(b.dataset.id) });
-      const row = b.closest('tr');
-      const out = document.createElement('tr');
-      out.innerHTML = `<td colspan="6"><p class="lib-hint">Enlace para que <b>${esc(r.user)}</b> entre desde otro PC (sirve una vez, caduca ${esc(new Date(`${r.expires_at.replace(' ', 'T')}Z`).toLocaleString())}). Envíaselo por un canal privado.</p>${copyable(`ulogin-${b.dataset.id}`, r.url)}</td>`;
-      row.after(out);
-      out.querySelectorAll('[data-copy]').forEach((c) => c.addEventListener('click', async () => {
-        const input = document.getElementById(c.dataset.copy);
-        try { await navigator.clipboard.writeText(input.value); c.textContent = '¡Copiado!'; } catch { input.select(); }
-      }));
+    box.querySelectorAll('.team-user-pwreset').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      if (!armed(`pw-${b.dataset.id}`, b, '¿Seguro? Clic otra vez')) return;
+      await api('DELETE', `/users/${b.dataset.id}/password`);
+      await afterChange(`${b.dataset.name} ya no puede entrar con contraseña. Envíale un enlace para entrar: al abrirlo podrá crear una nueva.`);
     })));
+    box.querySelectorAll('.team-user-login').forEach((b) => b.addEventListener('click', () => {
+      const row = b.closest('tr');
+      if (row.nextElementSibling && row.nextElementSibling.classList.contains('team-user-linkrow')) return;
+      const pick = document.createElement('tr');
+      pick.className = 'team-user-linkrow';
+      const DEF = 1440;
+      pick.innerHTML = `<td colspan="6"><div class="team-row"><span class="proj-muted">Enlace para que ${esc(b.dataset.name)} entre desde otro PC. Dura</span> <select class="team-dur" aria-label="Duración del enlace">${[[15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [240, '4 horas'], [1440, '1 día'], [10080, '7 días']].map(([v, l]) => `<option value="${v}" ${v === DEF ? 'selected' : ''}>${l}</option>`).join('')}</select> <button type="button" class="primary team-user-link-go">Crear enlace</button></div><div class="team-user-link-out"></div></td>`;
+      row.after(pick);
+      pick.querySelector('.team-user-link-go').addEventListener('click', (ev) => busy(ev.target, async () => {
+        const r = await api('POST', '/login-link', { userId: Number(b.dataset.id), minutes: Number(pick.querySelector('.team-dur').value) });
+        pick.querySelector('.team-user-link-out').innerHTML = `<p class="lib-hint">Sirve una vez y caduca ${esc(new Date(`${r.expires_at.replace(' ', 'T')}Z`).toLocaleString())}. Envíaselo por un canal privado: al abrirlo puede crear su usuario y contraseña.</p>${copyable(`ulogin-${b.dataset.id}`, r.url)}`;
+        pick.querySelectorAll('[data-copy]').forEach((c) => c.addEventListener('click', async () => {
+          const input = document.getElementById(c.dataset.copy);
+          try { await navigator.clipboard.writeText(input.value); c.textContent = '¡Copiado!'; } catch { input.select(); }
+        }));
+      }));
+    }));
     window.AgentsPresence.watch();
     ['#rep-project', '#rep-user', '#rep-days'].forEach((sel) => $(sel)?.addEventListener('change', loadTeamReports));
     loadTeamReports();
@@ -600,11 +612,10 @@
     const t = await api('GET');
     state.armed = null;
     if (!t.connected) { state.view = null; renderDisconnected(); return; }
-    const [guide, admin, tags, devices] = await Promise.all([
+    const [guide, admin, tags] = await Promise.all([
       api('GET', '/guide'),
       t.role === 'admin' ? api('GET', '/admin').catch((e) => ({ error: e.message })) : null,
       t.role === 'admin' && !(state.view && state.view.project) ? fetch('/api/tags').then((r) => r.json()).then((d) => d.tags) : [],
-      api('GET', '/devices').catch(() => []),
     ]);
     const a = admin && !admin.error ? admin : null;
     if (state.view && state.view.project) {
@@ -621,45 +632,158 @@
     const recovery = state.recoveryCode ? `<div class="team-card highlight"><h3>Guarda tu nuevo código de recuperación</h3>
       <p class="lib-hint">El anterior ya no sirve. Guárdalo fuera de este PC (gestor de contraseñas o papel): no se vuelve a mostrar.</p>${copyable('team-recovery', state.recoveryCode)}</div>` : '';
     box.innerHTML = `
-      <h2>${ic('users')} Equipo · ${esc(t.hubName)}</h2>
-      <p class="lib-hint">Eres <b>${esc(t.name)}</b> (${esc(t.roleLabel)}) · <code>${esc(t.hub)}</code></p>
+      <div class="team-head"><h2>${ic('users')} Equipo · ${esc(t.hubName)}</h2>
+      <p class="lib-hint">Eres <b>${esc(t.name)}</b> (${esc(t.roleLabel)}) · <code>${esc(t.hub)}</code></p></div>
       ${recovery}
       ${syncCard(t)}
       ${guideCard(guide, t)}
-      <div class="team-card">
-        <h3>Usar tu usuario en otro PC</h3>
-        <p class="lib-hint">Crea un enlace de un solo uso (dura 30 minutos) y ábrelo en el otro PC: recibirá tus proyectos, la biblioteca del equipo, los hechos y notas, y tus skills y agentes de cada proyecto.</p>
-        <div class="team-row"><button type="button" id="team-login-make">Crear enlace de inicio de sesión</button></div>
-        <div id="team-login-out"></div>
-        ${devices.length ? `<p class="lib-hint">Otros PCs que entran con tu usuario:</p>${devices.map((d) => `<div class="team-row"><span>${ic('hard-drive')} <b>${esc(d.label)}</b> <span class="proj-muted">desde ${esc(when(d.created_at))}${d.last_used ? ` · usado ${esc(when(d.last_used))}` : ''}</span></span><span class="team-spacer"></span><button type="button" class="danger team-device-rm" data-id="${d.id}">Quitarle el acceso</button></div>`).join('')}` : ''}
-        <p class="team-msg lib-msg"></p>
-      </div>
       ${admin && admin.error ? `<p class="lib-msg bad">No se pudo cargar la administración: ${esc(admin.error)}</p>` : ''}
       ${a ? adminCards({ ...a, userId: t.userId, lastSeenEvent: t.lastSeenEvent }, tags) : ''}
       <button id="team-leave" type="button" class="danger team-leave" data-warning="${t.role === 'admin'
         ? 'Este PC deja de estar conectado. Tu biblioteca vuelve a ser personal aquí; el hub conserva todo.'
         : 'Se quitará de este PC lo recibido del equipo. Tu biblioteca personal no se toca.'}">Desconectar este PC del equipo</button>
       <p class="team-msg lib-msg"></p>`;
+    teamTabs();
     wireCommon();
     if (a) wireAdmin({ ...a, userId: t.userId });
-    if (note) msg(box.querySelector('.team-card'), note, 'good');
+    if (note) msg(box.querySelector('.team-card:not([hidden])'), note, 'good');
     return null;
   }
 
   async function afterChange(note) {
+    initAccountTab(); // conectar, unirse o desconectar muestra u oculta «Mi cuenta»
     await L().refresh();
     await render(note);
   }
 
+
+  // --- Pestaña «Mi cuenta» (barra superior): usuario y contraseña, otros PCs ------------------
+  const abox = $('#account-box');
+  function accountHtml(t, devices, acct) {
+    const DEF = 30;
+    return `${acct ? `<div class="team-card ${acct.hasPassword ? '' : 'highlight'}">
+        <h3>Tu usuario y contraseña</h3>
+        ${acct.hasPassword
+    ? `<p class="lib-hint">Entras desde otros PCs con <b>${esc(acct.username)}</b> y tu contraseña (Equipo → Ya tengo usuario). Para cambiarla escribe la actual.</p>
+        <div class="team-acct"><label>Usuario<input id="acct-user" type="text" value="${esc(acct.username)}" autocomplete="username" spellcheck="false"></label>
+        <label>Contraseña actual<input id="acct-cur" type="password" autocomplete="current-password"></label>
+        <label>Contraseña nueva<input id="acct-pass" type="password" autocomplete="new-password"></label>
+        <label>Repítela<input id="acct-pass2" type="password" autocomplete="new-password"></label></div>
+        <div class="team-row"><button type="button" class="primary" id="acct-save">Cambiar contraseña</button></div>`
+    : `<p class="lib-hint">Crea tu usuario y contraseña para entrar desde cualquier otro PC sin pedir un enlace. Mínimo 10 caracteres.</p>
+        <div class="team-acct"><label>Usuario<input id="acct-user" type="text" value="${esc((t.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9._-]+/g, '.').replace(/^[._-]+|[._-]+$/g, '').slice(0, 32))}" autocomplete="username" spellcheck="false"></label>
+        <label>Contraseña<input id="acct-pass" type="password" autocomplete="new-password"></label>
+        <label>Repítela<input id="acct-pass2" type="password" autocomplete="new-password"></label></div>
+        <div class="team-row"><button type="button" class="primary" id="acct-save">Crear usuario y contraseña</button></div>`}
+        <p class="team-msg lib-msg"></p>
+      </div>` : ''}
+      <div class="team-card">
+        <h3>Usar tu usuario en otro PC</h3>
+        <p class="lib-hint">Con tu usuario y contraseña, o con un enlace de un solo uso que abres en el otro PC. Ese PC recibirá tus proyectos, la biblioteca del equipo, los hechos y notas, y tus skills y agentes de cada proyecto.</p>
+        <div class="team-row"><span class="proj-muted">El enlace dura</span> <select class="team-dur" aria-label="Duración del enlace">${[[15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [240, '4 horas'], [1440, '1 día'], [10080, '7 días']].map(([v, l]) => `<option value="${v}" ${v === DEF ? 'selected' : ''}>${l}</option>`).join('')}</select> <button type="button" id="team-login-make">Crear enlace de inicio de sesión</button></div>
+        <div id="team-login-out"></div>
+        ${devices.length ? `<p class="lib-hint">Otros PCs que entran con tu usuario:</p>${devices.map((d) => `<div class="team-row"><span>${ic('hard-drive')} <b>${esc(d.label)}</b> <span class="proj-muted">desde ${esc(when(d.created_at))}${d.last_used ? ` · usado ${esc(when(d.last_used))}` : ''}</span></span><span class="team-spacer"></span><button type="button" class="danger team-device-rm" data-id="${d.id}">Quitarle el acceso</button></div>`).join('')}` : ''}
+        <p class="team-msg lib-msg"></p>
+      </div>`;
+  }
+
+  async function renderAccount(note) {
+    let t;
+    try { t = await api('GET', ''); } catch (e) { abox.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; return; }
+    if (!t.connected) { abox.innerHTML = '<p class="lib-hint">Este PC no está conectado a un equipo. Únete o entra con tu usuario en la pestaña Equipo.</p>'; return; }
+    const [devices, acct] = await Promise.all([api('GET', '/devices').catch(() => []), api('GET', '/account').catch(() => null)]);
+    abox.innerHTML = `<div class="team-head"><h2>${ic('circle-user')} Mi cuenta</h2>
+      <p class="lib-hint"><b>${esc(t.name)}</b> (${esc(t.roleLabel)}) en el equipo «${esc(t.hubName)}» · <code>${esc(t.hub)}</code></p></div>
+      ${accountHtml(t, devices, acct)}`;
+    wireAccount();
+    markAccountTab(acct);
+    if (note) msg(abox.querySelector('.team-card'), note, 'good');
+  }
+  async function accountChanged(note) { await renderAccount(note); }
+
+  // La pestaña solo existe con equipo; «!» mientras falte el usuario y la contraseña.
+  function markAccountTab(acct) {
+    const tab = $('#account-tab');
+    tab.querySelector('.lib-chip')?.remove();
+    if (acct && !acct.hasPassword) tab.insertAdjacentHTML('beforeend', ' <span class="lib-chip pending" title="Todavía no creaste tu usuario y contraseña">!</span>');
+  }
+  async function initAccountTab() {
+    try {
+      const t = await api('GET', '');
+      $('#account-tab').hidden = !t.connected;
+      if (t.connected) markAccountTab(await api('GET', '/account').catch(() => null));
+    } catch { $('#account-tab').hidden = true; }
+  }
+
+  function wireAccount() {
+    // Usar tu usuario en otro PC
+    $('#team-login-make')?.addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/login-link', { minutes: Number(e.target.closest('.team-row').querySelector('.team-dur').value) });
+      $('#team-login-out').innerHTML = `<p class="lib-hint">Ábrelo en el otro PC (sirve una vez, caduca ${esc(new Date(`${r.expires_at.replace(' ', 'T')}Z`).toLocaleString())}). No lo compartas: da acceso a tu usuario.</p>${copyable('login-link', r.url)}${copyable('login-cmd', `node bin/team.js login "${r.url}"`)}`;
+      $('#team-login-out').querySelectorAll('[data-copy]').forEach((c) => c.addEventListener('click', async () => {
+        const input = document.getElementById(c.dataset.copy);
+        try { await navigator.clipboard.writeText(input.value); c.textContent = '¡Copiado!'; } catch { input.select(); }
+      }));
+    }));
+    $('#acct-save')?.addEventListener('click', (e) => busy(e.target, async () => {
+      if ($('#acct-pass').value !== $('#acct-pass2').value) throw new Error('Las contraseñas no coinciden');
+      const r = await api('POST', '/password', { username: $('#acct-user').value.trim(), password: $('#acct-pass').value, current: $('#acct-cur') ? $('#acct-cur').value : undefined });
+      ['#acct-cur', '#acct-pass', '#acct-pass2'].forEach((sel) => { if ($(sel)) $(sel).value = ''; });
+      await accountChanged(`Listo: entras desde otros PCs con el usuario «${r.username}» y tu contraseña.`);
+    }));
+    abox.querySelectorAll('.team-device-rm').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      await api('DELETE', `/devices/${b.dataset.id}`);
+      await accountChanged('Ese PC ya no puede entrar con tu usuario.');
+    })));
+  }
+
   async function show() {
-    await L().ensureLoaded();
-    if (!L().guardSwitch('team')) return;
-    L().showPanel('team');
+    await L().ensureLoaded(); // datos de la biblioteca (clientes, carpeta personal)
     state.view = null;
     box.innerHTML = '<p class="lib-hint">Cargando…</p>';
     try { await render(); } catch (e) { box.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; }
   }
 
-  $('#lib-team-btn').addEventListener('click', show);
-  $('#lib-team-line').addEventListener('click', show);
+  // Pestañas internas, como en la página de un proyecto. Cada tarjeta va a la suya
+  // según su título; solo se muestran las pestañas que tienen algo.
+  const TTABS = [
+    ['general', 'Sincronizar', 'refresh-cw'], ['projects', 'Proyectos', 'folder'], ['members', 'Miembros', 'users'],
+    ['news', 'Novedades', 'bell'], ['reports', 'Reportes', 'activity'], ['settings', 'Ajustes', 'settings'],
+  ];
+  const BY_TITLE = [
+    [/^(Sincronizar|Guarda tu nuevo código)/, 'general'], [/^(Tus proyectos|Proyectos del equipo)/, 'projects'],
+    [/^(Usuarios|Equipos|Invitar)/, 'members'], [/^Novedades/, 'news'], [/^Reportes/, 'reports'],
+    [/^(Usar tu usuario|Tu usuario y contraseña)/, 'pcs'], [/^Respaldo/, 'settings'],
+  ];
+  state.ttab = 'general';
+  function teamTabs() {
+    const parts = [...box.children].filter((el) => !el.matches('h2') && !el.matches('.team-head'));
+    for (const el of parts) {
+      if (el.id === 'team-leave' || (el.matches('p.team-msg') && el.previousElementSibling && el.previousElementSibling.id === 'team-leave')) { el.dataset.ttab = 'settings'; continue; }
+      const title = (el.querySelector('h3') || {}).textContent || '';
+      const hit = BY_TITLE.find(([re]) => re.test(title.trim()));
+      el.dataset.ttab = hit ? hit[1] : 'general';
+    }
+    const has = new Set(parts.map((el) => el.dataset.ttab));
+    if (!has.has(state.ttab)) state.ttab = 'general';
+    const news = box.querySelector('.team-card[data-ttab="news"] .lib-chip.pending');
+    const bar = document.createElement('div');
+    bar.className = 'ptabs team-tabs';
+    bar.setAttribute('role', 'tablist');
+    bar.innerHTML = TTABS.filter(([k]) => has.has(k)).map(([k, label, icon]) => `<button type="button" role="tab" data-ttab-btn="${k}">${ic(icon)} ${label}${k === 'news' && news ? ` <span class="lib-chip pending">${esc(news.textContent.replace(/\D+/g, ''))}</span>` : ''}</button>`).join('');
+    box.querySelector('.team-head').after(bar);
+    const apply = () => {
+      bar.querySelectorAll('[data-ttab-btn]').forEach((b) => { const on = b.dataset.ttabBtn === state.ttab; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      parts.forEach((el) => { el.hidden = el.dataset.ttab !== state.ttab; });
+    };
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ttab-btn]'); if (b) { state.ttab = b.dataset.ttabBtn; apply(); } });
+    apply();
+  }
+
+  document.querySelectorAll('[data-view="team-view"]').forEach((t) => t.addEventListener('click', show));
+  document.querySelectorAll('[data-view="account-view"]').forEach((t) => t.addEventListener('click', () => { abox.innerHTML = '<p class="lib-hint">Cargando…</p>'; renderAccount(); }));
+  initAccountTab();
+  // El aviso de la Biblioteca («Equipo: …») lleva a la pestaña.
+  $('#lib-team-line').addEventListener('click', () => $('#team-tab').click());
+  window.AgentsTeam = { open: (tab) => { if (tab) state.ttab = tab; $('#team-tab').click(); } };
 })();

@@ -167,6 +167,7 @@ async function handleTeam(req, res, url) {
       return ok({ ...st, events: ev.events, unseen: ev.unseen, folderSources: team.folderSources() });
     }
     if (what === 'devices') return ok(await team.listDevices());
+    if (what === 'account') return ok(await team.account());
     if (what === 'user-items') return ok(await team.hubCall('GET', `/api/admin/user-items?${new URLSearchParams(Object.fromEntries(['user', 'project'].map((k) => [k, url.searchParams.get(k)]).filter(([, v]) => v)))}`));
     if (what === 'events') return ok(await team.events({ unseenOnly: url.searchParams.get('unseen') === '1' }));
     if (what === 'folder-candidates') return ok(team.folderCandidates(url.searchParams.get('project') || ''));
@@ -185,7 +186,11 @@ async function handleTeam(req, res, url) {
   if (what === 'locate-repo') return ok(team.locateRepo(body.project, body.path, body.folder || null));
   // Varios PCs con el mismo usuario.
   if (what === 'login') return ok(await team.login(body.link, { workspace: body.workspace || undefined }));
-  if (what === 'login-link') return ok(await team.createLoginLink(body.userId || null));
+  if (what === 'login-link') return ok(await team.createLoginLink(body.userId || null, body.minutes || null));
+  // Usuario y contraseña: la contraseña pasa por aquí hacia el hub (https) y no se guarda en este PC.
+  if (what === 'login-password') return ok(await team.loginPassword(body.hub, body.username, body.password, { workspace: body.workspace || undefined }));
+  if (what === 'password') return ok(await team.setPassword({ username: body.username, password: body.password, current: body.current }));
+  if (what === 'users' && m === 'DELETE' && id && sub === 'password') return ok(await team.resetPassword(id));
   if (what === 'devices' && m === 'DELETE' && id) return ok(await team.revokeDevice(id));
   if (what === 'locate') return ok(team.locate(body.project, body.folder || null));
   if (what === 'resolve') return ok(team.resolveConflict(body.kind, body.name, body.choice));
