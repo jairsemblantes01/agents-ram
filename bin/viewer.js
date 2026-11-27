@@ -93,8 +93,13 @@ function libraryState() {
   const strip = ({ content, body, data, ...rest }) => rest; // eslint-disable-line no-unused-vars
   const teamLib = library.listLibrary({ source: 'team' });
   const mine = (kind) => new Set(all[kind].map((i) => i.name));
+  const meta = team.readState().itemMeta || {};
+  const isAdmin = team.status().role === 'admin';
   const teamRows = (kind) => teamLib[kind].map((i) => ({
     ...strip(i),
+    owner: (meta[`${kind}/${i.name}`] || {}).owner || null,
+    // Lo publicó el administrador: los demás no lo pueden cambiar ni borrar.
+    locked: !isAdmin && !!(meta[`${kind}/${i.name}`] || {}).locked,
     shadowed: mine(kind).has(i.name), // tienes uno propio con ese nombre: gana el tuyo
     targets: mine(kind).has(i.name) ? [] : statusOf(kind, i.name),
   }));
@@ -288,6 +293,8 @@ async function handleLibrary(req, res, url) {
   if (toTeam && (req.method === 'PUT' || req.method === 'DELETE')) {
     const st = team.status();
     if (!st.connected || st.role === 'viewer') return sendJson(res, 403, { error: 'Tu rol en el equipo es de solo lectura' });
+    const meta = (team.readState().itemMeta || {})[`${kind}/${name}`];
+    if (st.role !== 'admin' && meta && meta.locked) return sendJson(res, 403, { error: 'Lo publicó el administrador: solo él puede cambiarlo' });
   }
   const where = toTeam ? { libDir: library.teamLibraryDir() } : {};
   if (req.method === 'PUT') {
@@ -326,6 +333,12 @@ const server = http.createServer(async (req, res) => {
       } else if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
       const st = ai.settings();
       return sendJson(res, 200, { ...st, labels: ai.LABELS, detected: await ai.detect() });
+    }
+
+    if (url.pathname === '/api/sync-all' && req.method === 'POST') {
+      // Botón «Sincronizar todo» de la cabecera (lib/sync-all.js).
+      if (!writeAllowed(req)) return sendJson(res, 403, { error: 'Solo el visor local puede sincronizar' });
+      return sendJson(res, 200, await require('../lib/sync-all').syncAll());
     }
 
     if (url.pathname === '/api/team/stream' && req.method === 'GET') return teamStream(req, res);
@@ -423,5 +436,5 @@ server.on('error', (err) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Agents RAM viewer -> http://localhost:${PORT}`);
+  console.log(`Agents Code viewer -> http://localhost:${PORT}`);
 });

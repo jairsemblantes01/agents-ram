@@ -29,7 +29,7 @@ function printReport(report, { dry }) {
 function main(argv) {
   const [cmd = 'status', ...rest] = argv;
   const dry = rest.includes('--dry-run');
-  console.log(`Agents RAM · biblioteca en ${short(lib.libraryDir())}`);
+  console.log(`Agents Code · biblioteca en ${short(lib.libraryDir())}`);
   const present = lib.clientsInfo().filter((c) => c.present).map((c) => c.label);
   console.log(`Clientes encontrados: ${present.join(', ') || 'ninguno'}\n`);
 

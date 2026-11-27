@@ -28,7 +28,7 @@
     body.innerHTML = `<h2>${ic('settings')} Ajustes</h2>
       <div class="team-card">
         <h3>${ic('cpu')} Modelo local (Ollama) · opcional</h3>
-        <p class="lib-hint">Agents RAM puede usar un modelo de IA que corre en este PC para buscar mejor y resumir. No todos los PC pueden correrlo, y sin él todo sigue funcionando: búsqueda por palabras, sin hechos destilados ni resúmenes. Nada sale del PC en ningún caso.</p>
+        <p class="lib-hint">Agents Code puede usar un modelo de IA que corre en este PC para buscar mejor y resumir. No todos los PC pueden correrlo, y sin él todo sigue funcionando: búsqueda por palabras, sin hechos destilados ni resúmenes. Nada sale del PC en ningún caso.</p>
         <label class="set-switch"><input type="checkbox" id="ai-enabled" ${saved.enabled ? 'checked' : ''} ${forced.enabled ? 'disabled' : ''}>
           <span><b>Usar el modelo local en este PC</b>${forced.enabled ? ` <span class="proj-muted">(lo apaga ${esc(forced.enabled)})</span>` : ''}</span></label>
         <p class="set-status">${status}</p>

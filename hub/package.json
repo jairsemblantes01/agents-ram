@@ -2,7 +2,7 @@
   "name": "agents-ram-hub",
   "version": "1.0.0",
   "private": true,
-  "description": "Servidor del equipo de Agents RAM: biblioteca publicada, invitaciones y miembros.",
+  "description": "Servidor del equipo de Agents Code: biblioteca publicada, invitaciones y miembros.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

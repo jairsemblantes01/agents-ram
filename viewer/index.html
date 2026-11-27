@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agents RAM</title>
+<title>Agents Code</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/style.css">
 <script src="/icons.js"></script>
@@ -12,13 +12,14 @@
   <header>
     <div class="brand">
       <img src="/logo.svg" alt="" width="28" height="28">
-      <h1>Agents RAM</h1>
+      <h1>Agents Code</h1>
     </div>
     <div class="controls">
       <select id="project-select"><option value="">Todos los proyectos</option></select>
       <select id="source-select" aria-label="Cliente"><option value="">Todos los clientes</option></select>
       <input id="search-input" type="search" placeholder="Buscar en la memoria… (busqueda hibrida)" />
     </div>
+    <button id="sync-all" class="sync-all" type="button" title="Sincroniza todo: equipo, documentos de los agentes y biblioteca en tus agentes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#refresh-cw"></use></svg><span>Sincronizar</span></button>
   </header>
 
   <nav class="tabs">
@@ -197,7 +198,7 @@
             <input id="proj-filter" type="search" placeholder="Filtrar carpetas o repos…" autocomplete="off">
           </div>
           <div id="proj-suggestions" class="proj-suggestions"></div>
-          <h4 class="tag-h" id="proj-folders-title">Carpetas en Agents RAM</h4>
+          <h4 class="tag-h" id="proj-folders-title">Carpetas en Agents Code</h4>
           <ul id="proj-folders" class="proj-folders"></ul>
           <details id="proj-hidden" class="proj-hidden"></details>
         </div>
@@ -224,7 +225,7 @@
           </div>
           <div class="ppanel" data-ppanel="folders">
           <div class="ptab-note" role="note"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=5#info"></use></svg>
-            <div><b>Para qué sirve esta pestaña.</b> Aquí decides qué carpetas forman el proyecto. Las sesiones de agentes en cualquiera de ellas (y en sus subcarpetas) comparten la misma memoria: si trabajas en un repo, el agente también recuerda lo hecho en los otros. Con el equipo, estas carpetas son donde Agents RAM busca los repos del proyecto y a qué proyecto asigna hechos, documentos, reportes y presencia.
+            <div><b>Para qué sirve esta pestaña.</b> Aquí decides qué carpetas forman el proyecto. Las sesiones de agentes en cualquiera de ellas (y en sus subcarpetas) comparten la misma memoria: si trabajas en un repo, el agente también recuerda lo hecho en los otros. Con el equipo, estas carpetas son donde Agents Code busca los repos del proyecto y a qué proyecto asigna hechos, documentos, reportes y presencia.
             <br><b>Guardar</b> solo hace falta si cambias el nombre o añades o quitas carpetas. <b>Eliminar</b> deshace el agrupamiento: las carpetas y su memoria no se borran.</div>
           </div>
           <div>
@@ -253,6 +254,7 @@
     </div>
   </div>
 
+  <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="/app.js"></script>
   <script src="/brain.js"></script>
   <script src="/library.js"></script>
@@ -264,9 +266,9 @@
   <script src="/presence-ui.js"></script>
   <script src="/notify-ui.js"></script>
   <script src="/settings.js"></script>
+  <script src="/sync-all.js"></script>
   <script src="/tags.js"></script>
   <script src="/vault.js"></script>
   <script src="/nav.js"></script>
-  <div id="toasts" class="toasts" aria-live="polite"></div>
 </body>
 </html>

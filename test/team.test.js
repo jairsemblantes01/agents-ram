@@ -25,7 +25,7 @@ function startHub(dataDir = tmp('hubdata')) {
       out += c;
       const token = (/(arh_admin_\S+)/.exec(out) || [])[1];
       const recovery = (/(arh_rec_\S+)/.exec(out) || [])[1];
-      if (token && out.includes('Agents RAM Hub en el puerto')) resolve({ child, token, recovery, dataDir, url: `http://127.0.0.1:${port}` });
+      if (token && out.includes('Agents Code Hub en el puerto')) resolve({ child, token, recovery, dataDir, url: `http://127.0.0.1:${port}` });
     });
     child.on('exit', (code) => reject(new Error(`el hub terminó (${code}): ${out}`)));
     setTimeout(() => reject(new Error(`el hub no arrancó: ${out}`)), 8000);
@@ -116,26 +116,38 @@ test('equipo: roles, proyectos por repo, estructura de carpetas, notas, conflict
   assert.deepStrictEqual(B.db.listTags(bdb).map((x) => x.tag), ['miapp'], 'el proyecto del equipo pasa a ser un proyecto local');
   assert.ok(fs.existsSync(path.join(ana.home, '.claude', 'skills', 'commits', 'scripts', 'check.sh')));
 
-  // Ana edita la skill y aporta una nota; el administrador recibe el aviso.
+  // Ana intenta editar la skill del administrador (no puede: vuelve a la del equipo),
+  // publica una suya y aporta una nota; el administrador recibe el aviso.
   fs.writeFileSync(path.join(ana.opts.teamDir, 'skills', 'commits', 'SKILL.md'), '---\ndescription: Commits del equipo v2\n---\n# Commits v2\n');
+  const revDir = (p) => path.join(p.opts.teamDir, 'skills', 'revisiones');
+  fs.mkdirSync(revDir(ana), { recursive: true });
+  fs.writeFileSync(path.join(revDir(ana), 'SKILL.md'), '---\ndescription: Revisiones de Ana\n---\n# v1\n');
   B.db.addObservation(bdb, { session_id: 's2', project_path: path.join(ws, 'miapp', 'backend'), kind: 'note', summary: 'Probar con JWT de 15 min' });
-  assert.deepStrictEqual(B.team.status(ana.opts).pending.map((p) => p.change), ['edit']);
+  assert.deepStrictEqual(B.team.status(ana.opts).pending.map((p) => p.change).sort(), ['edit', 'new']);
   const s2 = await B.team.sync(ana.opts);
-  assert.deepStrictEqual([s2.pushed.items, s2.pushed.notes], [1, 1]);
+  assert.deepStrictEqual([s2.pushed.items, s2.pushed.notes, s2.restored], [1, 1, ['skills/commits']]);
+  assert.match(fs.readFileSync(path.join(ana.opts.teamDir, 'skills', 'commits', 'SKILL.md'), 'utf-8'), /Commits del equipo/, 'vuelve a la versión del administrador');
+  assert.doesNotMatch(fs.readFileSync(path.join(ana.opts.teamDir, 'skills', 'commits', 'SKILL.md'), 'utf-8'), /v2/);
 
   A = as(admin);
   const news = await A.team.newForNotification();
-  assert.deepStrictEqual(news.map((e) => e.summary).sort(), ['Ana editó la skill «commits»', 'Ana se unió como editor', 'Ana subió 1 recuerdo (hechos, notas o conversaciones) a «miapp»']);
+  assert.deepStrictEqual(news.map((e) => e.summary).sort(), ['Ana creó la skill «revisiones»', 'Ana se unió como editor', 'Ana subió 1 recuerdo (hechos, notas o conversaciones) a «miapp»']);
   assert.strictEqual((await A.team.newForNotification()).length, 0, 'no se avisa dos veces');
-
-  // Conflicto: el administrador también había cambiado la skill sin sincronizar.
-  fs.writeFileSync(path.join(admin.opts.teamDir, 'skills', 'commits', 'SKILL.md'), '---\ndescription: Versión del admin\n---\n# Admin\n');
-  const s3 = await A.team.sync(admin.opts);
-  assert.deepStrictEqual(s3.conflicts, ['skills/commits']);
-  assert.strictEqual(s3.pulled.notes, 1, 'recibe la nota de Ana');
+  const sA = await A.team.sync(admin.opts);
+  assert.strictEqual(sA.pulled.notes, 1, 'recibe la nota de Ana');
   assert.ok(A.db.openDb().prepare("SELECT 1 FROM observations WHERE source = 'team:Ana' AND summary = '(de Ana) Probar con JWT de 15 min'").get());
-  assert.match(fs.readFileSync(path.join(admin.opts.teamDir, 'skills', 'commits', 'SKILL.md'), 'utf-8'), /Versión del admin/, 'su versión no se pisa');
-  A.team.resolveConflict('skills', 'commits', 'mine', admin.opts);
+  assert.ok(fs.existsSync(path.join(revDir(admin), 'SKILL.md')), 'recibe la skill de Ana');
+
+  // Conflicto: Ana sube otra versión de su skill mientras el administrador la cambiaba sin sincronizar.
+  B = as(ana);
+  fs.writeFileSync(path.join(revDir(ana), 'SKILL.md'), '---\ndescription: Revisiones de Ana\n---\n# v2 de Ana\n');
+  assert.strictEqual((await B.team.sync(ana.opts)).pushed.items, 1);
+  A = as(admin);
+  fs.writeFileSync(path.join(revDir(admin), 'SKILL.md'), '---\ndescription: Versión del admin\n---\n# Admin\n');
+  const s3 = await A.team.sync(admin.opts);
+  assert.deepStrictEqual(s3.conflicts, ['skills/revisiones']);
+  assert.match(fs.readFileSync(path.join(revDir(admin), 'SKILL.md'), 'utf-8'), /Versión del admin/, 'su versión no se pisa');
+  A.team.resolveConflict('skills', 'revisiones', 'mine', admin.opts);
   const s4 = await A.team.sync(admin.opts);
   assert.deepStrictEqual([s4.pushed.items, s4.conflicts.length, s4.pushed.notes], [1, 0, 0], 'la nota de Ana no rebota de vuelta');
 
@@ -148,7 +160,8 @@ test('equipo: roles, proyectos por repo, estructura de carpetas, notas, conflict
   assert.deepStrictEqual(C.team.status(luis.opts).pending, [], 'un lector no tiene cambios para subir');
   await C.team.sync(luis.opts);
   assert.ok(!fs.existsSync(path.join(luis.opts.teamDir, 'agents', 'mio.md')), 'lo que no está en el hub se quita');
-  assert.match(fs.readFileSync(path.join(luis.opts.teamDir, 'skills', 'commits', 'SKILL.md'), 'utf-8'), /Versión del admin/);
+  assert.match(fs.readFileSync(path.join(luis.opts.teamDir, 'skills', 'commits', 'SKILL.md'), 'utf-8'), /Commits del equipo/);
+  assert.match(fs.readFileSync(path.join(luis.opts.teamDir, 'skills', 'revisiones', 'SKILL.md'), 'utf-8'), /Versión del admin/, 'recibe la versión que quedó tras el conflicto');
 
   // --- Acceso por proyecto y roles ---
   A = as(admin);
@@ -224,7 +237,7 @@ test('equipo: roles, proyectos por repo, estructura de carpetas, notas, conflict
   // --- Respaldo y recuperación del administrador ---
   A = as(admin);
   const bk = await A.team.backup();
-  assert.ok(fs.existsSync(bk.file) && bk.notes === 2 && bk.items === 1);
+  assert.ok(fs.existsSync(bk.file) && bk.notes === 2 && bk.items === 2);
   const fresh = person('admin-pc-nueva');
   const R = as(fresh);
   await assert.rejects(R.team.restore(hub.url, 'arh_rec_falso', fresh.opts), /recuperación no válido/);

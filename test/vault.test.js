@@ -24,7 +24,7 @@ function startHub() {
       out += c;
       const token = (/(arh_admin_\S+)/.exec(out) || [])[1];
       const recovery = (/(arh_rec_\S+)/.exec(out) || [])[1];
-      if (token && out.includes('Agents RAM Hub en el puerto')) resolve({ child, token, recovery, dataDir, url: `http://127.0.0.1:${port}` });
+      if (token && out.includes('Agents Code Hub en el puerto')) resolve({ child, token, recovery, dataDir, url: `http://127.0.0.1:${port}` });
     });
     child.on('exit', (code) => reject(new Error(`el hub terminó (${code}): ${out}`)));
     setTimeout(() => reject(new Error('el hub no arrancó')), 8000);

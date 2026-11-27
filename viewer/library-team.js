@@ -135,7 +135,7 @@
     if (!guide.length) return `<div class="team-card"><h3>Tus proyectos</h3><p class="lib-hint">${t.role === 'admin' ? 'Todavía no compartiste proyectos: hazlo abajo.' : 'El administrador todavía no te asignó proyectos.'}</p></div>`;
     const lastSync = Object.fromEntries((t.projects || []).map((p) => [p.id, p.lastSync]));
     return `<div class="team-card"><h3>Tus proyectos y carpetas</h3>
-      <p class="lib-hint">Así debe quedar tu disco para estar alineado con el equipo. Agents RAM también reconoce los repos si ya los tienes clonados en otra parte. Abre un proyecto para ver todo lo que comparte.</p>
+      <p class="lib-hint">Así debe quedar tu disco para estar alineado con el equipo. Agents Code también reconoce los repos si ya los tienes clonados en otra parte. Abre un proyecto para ver todo lo que comparte.</p>
       ${guide.map((p) => `<div class="team-guide">
         <div class="team-row"><b>${ic('folder')} ${esc(p.name)}</b> <span class="proj-muted">${esc(short(p.folder))}</span> <span class="lib-chip ${p.repos.filter((x) => x.required && !x.root).length ? 'pending' : 'ok'}">${p.roots.length}/${p.repos.length} repos</span>
           <span class="proj-muted">sincronizado: ${esc(when(lastSync[p.id]))}</span>

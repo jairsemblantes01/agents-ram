@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Agents RAM como aplicación de escritorio en Linux:
+// Agents Code como aplicación de escritorio en Linux:
 //   - la vista corre como servicio de usuario de systemd (arranca al iniciar sesión
 //     y se reinicia si se cae),
 //   - un icono en la barra superior con sus opciones (desktop/tray.py),
-//   - "Agents RAM" en el menú de aplicaciones, que la abre en su propia ventana.
+//   - "Agents Code" en el menú de aplicaciones, que la abre en su propia ventana.
 //
 //   node bin/desktop.js             instala (o actualiza) y lo deja corriendo
 //   node bin/desktop.js --dry-run   muestra qué archivos escribiría
@@ -42,7 +42,7 @@ function serviceUnit() {
   return [
     '# Generado por agents-ram (bin/desktop.js). Para quitarlo: node bin/desktop.js --uninstall',
     '[Unit]',
-    `Description=Agents RAM · vista local (http://localhost:${process.env.AGENTS_RAM_VIEWER_PORT || 4317})`,
+    `Description=Agents Code · vista local (http://localhost:${process.env.AGENTS_RAM_VIEWER_PORT || 4317})`,
     '',
     '[Service]',
     'Type=simple',
@@ -61,8 +61,8 @@ function serviceUnit() {
 function autostartEntry() {
   return `[Desktop Entry]
 Type=Application
-Name=Agents RAM (barra superior)
-Comment=Icono de Agents RAM en la barra superior
+Name=Agents Code (barra superior)
+Comment=Icono de Agents Code en la barra superior
 Exec=${desktopExec()}
 Icon=${ICON}
 Terminal=false
@@ -76,7 +76,7 @@ Hidden=false
 function launcherEntry() {
   return `[Desktop Entry]
 Type=Application
-Name=Agents RAM
+Name=Agents Code
 GenericName=Memoria para agentes de código
 Comment=Memoria, skills y agentes compartidos entre Claude Code, Codex, Cursor y OpenCode
 Exec=${desktopExec('--open')}
@@ -137,7 +137,7 @@ function checkRequirements() {
 }
 
 function install({ dryRun }) {
-  console.log(`Agents RAM · app de escritorio${dryRun ? ' (simulación, no se escribe nada)' : ''}\n`);
+  console.log(`Agents Code · app de escritorio${dryRun ? ' (simulación, no se escribe nada)' : ''}\n`);
   checkRequirements();
   write(FILES.service, serviceUnit(), dryRun);
   write(FILES.autostart, autostartEntry(), dryRun);
@@ -160,7 +160,7 @@ function install({ dryRun }) {
     const env = { ...process.env, AGENTS_RAM_NODE: NODE };
     spawn('python3', [TRAY], { detached: true, stdio: 'ignore', env }).unref();
     console.log('  ✓ icono en la barra superior');
-    console.log('\nListo. Busca "Agents RAM" en el menú de aplicaciones o usa el icono de la barra.');
+    console.log('\nListo. Busca "Agents Code" en el menú de aplicaciones o usa el icono de la barra.');
     console.log('Arranca solo al iniciar sesión. Para quitarlo: node bin/desktop.js --uninstall');
     return null;
   };
@@ -168,7 +168,7 @@ function install({ dryRun }) {
 }
 
 function uninstall({ dryRun }) {
-  console.log(`Agents RAM · quitar app de escritorio${dryRun ? ' (simulación)' : ''}\n`);
+  console.log(`Agents Code · quitar app de escritorio${dryRun ? ' (simulación)' : ''}\n`);
   if (!dryRun) {
     stopTray();
     systemctl('disable', '--now', SERVICE);

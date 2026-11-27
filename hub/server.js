@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agents RAM Hub: la casa del equipo. Es la fuente de verdad de:
+// Agents Code Hub: la casa del equipo. Es la fuente de verdad de:
 //   - usuarios con rol (admin | editor | viewer),
 //   - la biblioteca (skills con sus archivos y agentes), con historial,
 //   - los proyectos: un nombre + los repos de GitHub que lo forman (sin rutas),
@@ -177,6 +177,15 @@ function addColumn(table, column, definition) {
 addColumn('projects', 'general', 'INTEGER NOT NULL DEFAULT 0');            // lo ve todo el equipo General
 addColumn('items', 'audience', `TEXT NOT NULL DEFAULT '{"all":true}'`);     // a quién llega cada elemento de la biblioteca
 addColumn('invites', 'group_ids', `TEXT NOT NULL DEFAULT '[]'`);
+// Quién creó cada elemento de la biblioteca: lo que publicó el administrador
+// solo lo cambia el administrador. Los existentes toman el autor de su primera
+// versión (o el administrador si no hay historial).
+if (!db.prepare('PRAGMA table_info(items)').all().some((c) => c.name === 'owner_id')) {
+  db.exec('ALTER TABLE items ADD COLUMN owner_id INTEGER');
+  db.exec(`UPDATE items SET owner_id = COALESCE(
+    (SELECT h.updated_by FROM item_history h WHERE h.kind = items.kind AND h.name = items.name ORDER BY h.version LIMIT 1),
+    updated_by, (SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1))`);
+}
 addColumn('project_repos', 'required', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('project_repos', 'added_at', "TEXT NOT NULL DEFAULT '2026-01-01 00:00:00'");
 // Qué comparte cada proyecto (lo decide el administrador).
@@ -268,7 +277,7 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
 const getMeta = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
 const setMeta = (k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
-const hubName = () => getMeta('name') || process.env.HUB_NAME || 'Agents RAM';
+const hubName = () => getMeta('name') || process.env.HUB_NAME || 'Agents Code';
 const nowSql = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -299,7 +308,7 @@ function issueAdminCredentials() {
   else db.prepare("INSERT INTO users (name, role, token_hash) VALUES ('Administrador', 'admin', ?)").run(sha256(token));
   setMeta('recovery_hash', sha256(recovery));
   console.log('\n====================================================================');
-  console.log(' Agents RAM Hub · credenciales de administrador (se muestran UNA vez)');
+  console.log(' Agents Code Hub · credenciales de administrador (se muestran UNA vez)');
   console.log(`   Clave:                 ${token}`);
   console.log(`   Código de recuperación: ${recovery}`);
   console.log(' Conéctate desde tu PC:   node bin/team.js connect <url-del-hub> <clave>');
@@ -528,12 +537,23 @@ function safeRelPath(p) {
   return norm;
 }
 
+// ¿Lo publicó el administrador? Entonces es de solo lectura para los demás.
+function ownerIsAdmin(row) {
+  if (!row || row.owner_id == null) return false;
+  const o = db.prepare('SELECT role FROM users WHERE id = ?').get(row.owner_id);
+  return !!o && o.role === 'admin';
+}
 function itemRow(r) {
-  return { kind: r.kind, name: r.name, content: r.content, files: JSON.parse(r.files), version: r.version, deleted: !!r.deleted, updated_at: r.updated_at, updated_by: r.updated_by_name || null, audience: parseAudience(r.audience) };
+  return {
+    kind: r.kind, name: r.name, content: r.content, files: JSON.parse(r.files), version: r.version, deleted: !!r.deleted,
+    updated_at: r.updated_at, updated_by: r.updated_by_name || null, audience: parseAudience(r.audience),
+    owner: r.owner_name || null, locked: ownerIsAdmin(r),
+  };
 }
 
 function allItems(user = null) {
-  const rows = db.prepare('SELECT i.*, u.name AS updated_by_name FROM items i LEFT JOIN users u ON u.id = i.updated_by ORDER BY kind, name').all();
+  const rows = db.prepare(`SELECT i.*, u.name AS updated_by_name, o.name AS owner_name FROM items i
+    LEFT JOIN users u ON u.id = i.updated_by LEFT JOIN users o ON o.id = i.owner_id ORDER BY kind, name`).all();
   if (!user) return rows.map(itemRow);
   const g = groupsOf(user.id);
   return rows.filter((r) => itemVisible(r.audience, user, g)).map(itemRow);
@@ -547,6 +567,10 @@ function applyItem(user, change) {
   if (!['skills', 'agents'].includes(kind) || !NAME_RE.test(name || '')) return { kind, name, status: 'invalid', error: 'Nombre o tipo no válido' };
   const current = db.prepare('SELECT * FROM items WHERE kind = ? AND name = ?').get(kind, name);
   if (current && !itemVisible(current.audience, user, groupsOf(user.id))) return { kind, name, status: 'invalid', error: 'Ese nombre ya existe en el equipo y no lo tienes asignado' };
+  // Lo que puso el administrador solo lo cambia (o borra) el administrador.
+  if (current && !current.deleted && user.role !== 'admin' && ownerIsAdmin(current)) {
+    return { kind, name, status: 'locked', error: 'Lo publicó el administrador: solo él puede cambiarlo', current: itemRow(current) };
+  }
   const base = change.baseVersion ?? null;
   if ((current ? current.version : null) !== base && !(current && current.deleted && base === null)) {
     return { kind, name, status: 'conflict', current: current ? itemRow(current) : null };
@@ -562,9 +586,11 @@ function applyItem(user, change) {
   const version = (current ? current.version : 0) + 1;
   const content = deleted ? (current ? current.content : '') : change.content;
   const filesJson = JSON.stringify(deleted ? (current ? JSON.parse(current.files) : []) : files);
-  db.prepare(`INSERT INTO items (kind, name, content, files, version, deleted, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, datetime('now'), ?)
+  // El autor es quien lo crea (o lo vuelve a crear después de borrado); editar no lo cambia.
+  const owner = current && !current.deleted ? current.owner_id ?? user.id : user.id;
+  db.prepare(`INSERT INTO items (kind, name, content, files, version, deleted, updated_at, updated_by, owner_id) VALUES (?, ?, ?, ?, ?, ?, datetime('now'), ?, ?)
     ON CONFLICT(kind, name) DO UPDATE SET content = excluded.content, files = excluded.files, version = excluded.version,
-      deleted = excluded.deleted, updated_at = excluded.updated_at, updated_by = excluded.updated_by`).run(kind, name, content, filesJson, version, deleted, user.id);
+      deleted = excluded.deleted, updated_at = excluded.updated_at, updated_by = excluded.updated_by, owner_id = excluded.owner_id`).run(kind, name, content, filesJson, version, deleted, user.id, owner);
   db.prepare('INSERT INTO item_history (kind, name, version, content, files, deleted, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)').run(kind, name, version, content, filesJson, deleted, user.id);
   return { kind, name, status: 'ok', version, change: deleted ? 'deleted' : current && !current.deleted ? 'updated' : 'created' };
 }
@@ -625,13 +651,13 @@ function invitePage(req, code, invite) {
   button { background: var(--accent); color:#0b1020; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
 </style></head><body><main>
 <h1>Te invitaron al equipo ${esc(hubName())}</h1>
-${ok ? `<p>Entrarás como <b>${esc(ROLE_LABEL[invite.role])}</b>. Agents RAM reparte la biblioteca del equipo (skills y agentes) a Claude Code, Cursor, Codex y OpenCode, y comparte los hechos y notas de los proyectos que te asignaron.</p>
+${ok ? `<p>Entrarás como <b>${esc(ROLE_LABEL[invite.role])}</b>. Agents Code reparte la biblioteca del equipo (skills y agentes) a Claude Code, Cursor, Codex y OpenCode, y comparte los hechos y notas de los proyectos que te asignaron.</p>
 <div class="card"><b>1. Organiza tus carpetas como el administrador</b>
-<p>Crea esta estructura: así Agents RAM reconoce cada repo y lo une a su proyecto.</p>
+<p>Crea esta estructura: así Agents Code reconoce cada repo y lo une a su proyecto.</p>
 <pre>${esc(structureText(projects, root))}</pre>
 ${projects.length ? `<p>Comandos para clonar los repos (necesitas acceso a ellos en GitHub):</p><pre id="clone">${esc(cloneCommands(projects, root))}</pre>${copyBtn('clone')}` : ''}
 </div>
-<div class="card"><b>2. Instala Agents RAM y únete</b><pre id="install">${esc(install)}</pre>${copyBtn('install')}
+<div class="card"><b>2. Instala Agents Code y únete</b><pre id="install">${esc(install)}</pre>${copyBtn('install')}
 <p>Si ya lo tienes instalado: <code>node bin/team.js join "${esc(link)}" --name "Tu nombre"</code>, o pega el enlace en el visor (Biblioteca → 👥 Equipo).</p></div>
 <p>La invitación caduca el ${esc(invite.expires_at)} UTC y sirve ${invite.max_uses - invite.uses === 1 ? 'una sola vez' : `${invite.max_uses - invite.uses} veces más`}. No la compartas.</p>`
     : '<div class="card bad"><b>Esta invitación ya no es válida.</b><p>Caducó, ya se usó o fue revocada. Pide un enlace nuevo al administrador.</p></div>'}
@@ -1146,7 +1172,7 @@ const server = http.createServer((req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`Agents RAM Hub en el puerto ${PORT} (datos: ${DATA_DIR})`));
+  server.listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`Agents Code Hub en el puerto ${PORT} (datos: ${DATA_DIR})`));
   dailyBackup().catch((e) => console.error('copia diaria:', e.message));
   setInterval(() => dailyBackup().catch((e) => console.error('copia diaria:', e.message)), 6 * 3600 * 1000).unref();
   // Apagado ordenado (Docker manda SIGTERM al actualizar): deja de aceptar

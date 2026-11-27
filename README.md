@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="viewer/logo.svg" width="72" height="72" alt="Agents RAM logo">
+  <img src="viewer/logo.svg" width="72" height="72" alt="Agents Code logo">
 </p>
 
-<h1 align="center">Agents RAM</h1>
+<h1 align="center">Agents Code</h1>
 
 <p align="center">
   <b>One persistent, local memory shared by Claude Code, Codex and Cursor.</b><br>
@@ -23,7 +23,7 @@ Coding agents forget everything when a session ends. The next morning you explai
 architecture, the same conventions and the same bug you already fixed, and if you switch from
 Claude Code to Cursor or Codex, you start from zero again.
 
-**Agents RAM** gives all of them one shared, long-term memory that lives on your machine. It
+**Agents Code** gives all of them one shared, long-term memory that lives on your machine. It
 listens to each session through the agents' own hook systems, stores a compact record of what was
 asked, answered and done in a local SQLite database, and feeds the relevant parts back at the
 right moment. A decision made in Cursor at 10:00 is there when you open Claude Code at 15:00.
@@ -66,9 +66,9 @@ The whole thing is a few hundred lines of plain Node.js you can read in one sitt
   near-duplicate removal keep unrelated memory out of your prompts.
 - **Private by default.** Common secrets are redacted before anything touches disk, and
   `<private>...</private>` blocks are never stored.
-- **Fails safe.** If anything breaks inside Agents RAM, the error is logged and your session
+- **Fails safe.** If anything breaks inside Agents Code, the error is logged and your session
   continues untouched. Without Ollama, it quietly falls back to keyword search.
-- **Global skills and agents.** Write a skill or a subagent once and Agents RAM hands it to
+- **Global skills and agents.** Write a skill or a subagent once and Agents Code hands it to
   Claude Code, Cursor, Codex and OpenCode, each in its own format, for every project. You edit
   them from the dashboard.
 - **See your memory.** A local dashboard with filters, search, activity charts and a 3D graph of
@@ -176,7 +176,7 @@ Everything lives in one table, `observations`, with a full-text index and a vect
 ### Distilled facts
 
 Raw prompts and answers are noisy: in a real database about 94% of the rows are tool calls and
-only a handful are notes someone chose to save. So Agents RAM distils each finished session into
+only a handful are notes someone chose to save. So Agents Code distils each finished session into
 up to five facts, in the background:
 
 1. At every session start, `bin/distill.js` is spawned detached (it never delays the session).
@@ -211,7 +211,7 @@ share. Injected memory says which tag applies and marks lines from another folde
 `[api] The API signs JWTs with RS256`, so the agent knows where each one comes from. A root that
 contains your home directory is rejected because it would merge every project.
 
-The dashboard's **Proyectos** tab lists every folder Agents RAM has memory for, with the git repo
+The dashboard's **Proyectos** tab lists every folder Agents Code has memory for, with the git repo
 detected in each one (read from `.git/config`, worktrees included; only host, owner and name are
 shown, never the remote URL, which may carry a token). It also suggests:
 
@@ -344,13 +344,13 @@ ollama pull nomic-embed-text                     # about 275 MB, one-time downlo
 ollama pull qwen2.5:7b                           # about 4.7 GB, for distilled facts
 ```
 
-Nothing else to configure. Agents RAM detects Ollama on `http://localhost:11434` and starts using
+Nothing else to configure. Agents Code detects Ollama on `http://localhost:11434` and starts using
 it. Memory stored before Ollama was available gets its vectors filled in automatically in the
 background. Each model is optional on its own: without `qwen2.5:7b` there are no distilled facts,
 everything else works the same.
 
 **A PC that can't run it.** The local model is optional and easy to turn off, entirely or per
-feature. Turned off, Agents RAM never contacts Ollama: search is by keywords, and there are no
+feature. Turned off, Agents Code never contacts Ollama: search is by keywords, and there are no
 distilled facts or report summaries.
 
 | Where | How |
@@ -428,15 +428,15 @@ node bin/desktop.js --status
 node bin/desktop.js --uninstall # memory and library are left untouched
 ```
 
-Turns Agents RAM into a desktop app that is always there:
+Turns Agents Code into a desktop app that is always there:
 
 - **The dashboard runs as a systemd user service** (`agents-ram-viewer.service`): it starts when
   you log in and restarts if it crashes.
-- **An icon in the top bar** (`desktop/tray.py`) with: open Agents RAM, dashboard status,
+- **An icon in the top bar** (`desktop/tray.py`) with: open Agents Code, dashboard status,
   start/restart/stop, sync skills and agents, run the health check (as a notification with the
   full report one click away), open the library folder, start with the computer (on/off) and
   quit. Clicking the icon opens the app. It dims when the dashboard is stopped.
-- **"Agents RAM" in the applications menu**, which opens the dashboard in its own window
+- **"Agents Code" in the applications menu**, which opens the dashboard in its own window
   (Chromium app mode when Chrome, Chromium, Edge, Brave or Vivaldi is installed; the default
   browser otherwise), with *Sync* and *Health check* as quick actions.
 
@@ -493,7 +493,7 @@ Codex, `edit/bash: deny` in OpenCode), `readonly`, `model` (Claude Code), `codex
 `codex_reasoning`, `cursor_model`, `opencode_model`, `mode` (OpenCode, default `subagent`) and
 `clients: [claude, cursor, codex, opencode]` (default: all). Skills also accept `clients`.
 
-Agents RAM only touches what it owns: symlinks that point into the library and generated files
+Agents Code only touches what it owns: symlinks that point into the library and generated files
 that carry the `agents-ram:managed` marker. An existing skill or agent with the same name is
 reported as a conflict and left alone. Importing copies it into the library and moves the
 originals to `library-backups/<date>/`. `install.js` syncs the library at the end, and
@@ -521,7 +521,7 @@ link.
 
 **Invited people.** The link shows the folder structure and the exact `git clone` commands to
 mirror the administrator's layout (for example `~/toc/miapp/backend` ← `toc/miapp.api`), and how
-to install and join in one step: `node bin/install.js --join "<link>" --name "Ana"`. Agents RAM
+to install and join in one step: `node bin/install.js --join "<link>" --name "Ana"`. Agents Code
 finds the clones (in that layout or anywhere it has seen them), turns each team project into a
 local named project so its repos share memory, and places teammates' facts and notes in the right
 repo, labelled with their author.
@@ -580,7 +580,7 @@ share **folders** that are not repos (documents, designs…) in a project: they 
 and everyone who sees the project downloads them into their project folder. A file someone changed
 locally is never overwritten; they are told instead.
 
-**Sync** (**Sincronizar ahora**, `node bin/team.js sync`, or the top-bar menu) uploads your
+**Sync** (the **Sincronizar** button at the top right of the dashboard syncs everything at once: team, agent documents of every team project and the library into your clients; also **Equipo → Sincronizar ahora**, `node bin/team.js sync` or `sync-all`, or the top-bar menu) uploads your
 library changes and your projects' facts and notes, and downloads everyone else's. Library edits
 carry a version: if someone changed the same item first, it becomes a conflict you resolve by
 keeping theirs or uploading yours. The administrator gets a desktop notification (top-bar icon,

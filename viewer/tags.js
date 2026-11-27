@@ -1,4 +1,4 @@
-// Pestaña Proyectos: todas las carpetas que tiene Agents RAM, el repo git que
+// Pestaña Proyectos: todas las carpetas que tiene Agents Code, el repo git que
 // se detecta en cada una, y los proyectos con nombre que agrupan carpetas para
 // que compartan memoria (internamente, "etiquetas": /api/tags).
 (() => {
@@ -38,6 +38,8 @@
     const covered = state.folders.filter((f) => t.roots.some((r) => within(f.path, r)));
     return { covered, total: covered.reduce((n, f) => n + f.count, 0) };
   };
+
+  document.addEventListener('agents-ram:synced', () => { refresh().then(() => { if (state.current && state.view === 'editor') renderTeam(); }).catch(() => {}); });
 
   async function refresh() {
     try {
@@ -431,10 +433,10 @@
 
     const ul = $('#proj-folders');
     const groups = groupFolders();
-    $('#proj-folders-title').textContent = `Carpetas en Agents RAM · ${groups.length} proyecto(s), ${state.folders.length} carpeta(s)`;
+    $('#proj-folders-title').textContent = `Carpetas en Agents Code · ${groups.length} proyecto(s), ${state.folders.length} carpeta(s)`;
     ul.innerHTML = groups.length
       ? groups.map(folderRow).join('')
-      : '<li class="lib-none">Todavía no hay carpetas: aparecerán cuando uses un agente con Agents RAM.</li>';
+      : '<li class="lib-none">Todavía no hay carpetas: aparecerán cuando uses un agente con Agents Code.</li>';
     ul.querySelectorAll('.proj-chip').forEach((b) => b.addEventListener('click', () => open(b.dataset.tag)));
     ul.querySelectorAll('.proj-quick').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
@@ -852,7 +854,7 @@
           <tr><th colspan="5">Repos</th></tr>${st.repos.map(repoRow).join('') || '<tr><td colspan="5" class="proj-muted">Ninguno</td></tr>'}
           <tr><th colspan="5">Carpetas</th></tr>${[...st.folders, ...st.candidates.map((c) => ({ ...c, shared: false }))].map(folderRow).join('') || '<tr><td colspan="5" class="proj-muted">Ninguna carpeta (que no sea repo) en este proyecto</td></tr>'}
           <tr><th colspan="5">Recuerdos</th></tr>
-          ${[['facts', 'Hechos', 'resúmenes que Agents RAM saca de cada sesión'], ['notes', 'Notas', 'lo guardado a propósito con memory_save'], ['memories', 'Recuerdos de conversación', 'prompts y respuestas de las sesiones']].map(([k, label, hint]) => {
+          ${[['facts', 'Hechos', 'resúmenes que Agents Code saca de cada sesión'], ['notes', 'Notas', 'lo guardado a propósito con memory_save'], ['memories', 'Recuerdos de conversación', 'prompts y respuestas de las sesiones']].map(([k, label, hint]) => {
             const c = n[k];
             const state = !c.enabled ? '<span class="lib-chip">no se comparte</span>'
               : !n.canUpload ? '<span class="lib-chip">no los subes (eres lector)</span>'

@@ -110,7 +110,7 @@ test('las llamadas a las herramientas de memoria no se guardan ni salen en búsq
   });
   addObservation(db, {
     session_id: 'm', project_path: p, kind: 'session_summary',
-    summary: 'Agents RAM funcionando: hooks instalados en los tres clientes',
+    summary: 'Agents Code funcionando: hooks instalados en los tres clientes',
   });
   const hits = await hybridSearch(db, { query: 'agents ram funcionando hooks', project_path: p });
   assert.ok(hits.length >= 1);

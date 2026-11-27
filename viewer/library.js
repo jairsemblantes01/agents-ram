@@ -196,7 +196,7 @@ Eres un agente que ...
       const active = state.current && state.current.source === 'team' && state.current.kind === it.kind && state.current.name === it.name;
       li.innerHTML = `<button type="button" class="${active ? 'on' : ''}">
         <span class="lib-dot ${st}" title="${tip}"></span>
-        <span class="lib-item-name">${esc(it.name)} <span class="lib-tag">${KIND_LABEL[it.kind]}</span>${audienceTag(it)}${pend ? ` <span class="lib-tag warn">${pend.change === 'new' ? 'nuevo' : 'editado'}</span>` : ''}${conflict ? ' <span class="lib-tag bad">conflicto</span>' : ''}${it.shadowed ? ' <span class="lib-tag">usas el tuyo</span>' : ''}</span>
+        <span class="lib-item-name">${esc(it.name)} <span class="lib-tag">${KIND_LABEL[it.kind]}</span>${audienceTag(it)}${pend ? ` <span class="lib-tag warn">${pend.change === 'new' ? 'nuevo' : 'editado'}</span>` : ''}${conflict ? ' <span class="lib-tag bad">conflicto</span>' : ''}${it.shadowed ? ' <span class="lib-tag">usas el tuyo</span>' : ''}${it.locked ? ` <span class="lib-tag" title="Lo publicó el administrador: solo él puede cambiarlo">${ic('lock')} del administrador</span>` : ''}</span>
         <span class="lib-item-desc">${esc(it.error || it.description || '')}</span>
       </button>`;
       li.querySelector('button').addEventListener('click', () => open(it.kind, it.name, { source: 'team' }));
@@ -231,6 +231,8 @@ Eres un agente que ...
       ul.appendChild(li);
     }
   }
+
+  document.addEventListener('agents-ram:synced', () => { refresh().catch(() => {}); });
 
   async function refresh() {
     state.data = await api('GET', '');
@@ -339,7 +341,9 @@ Eres un agente que ...
       $('#lib-client-boxes').querySelectorAll('input').forEach((cb) => { cb.disabled = true; });
       msg(item && item.shadowed
         ? 'Del equipo, solo lectura. Tienes uno propio con este nombre, así que en tus clientes se usa el tuyo.'
-        : `Del equipo, solo lectura (tu rol es ${t ? t.roleLabel : 'lector'}). Para cambiarlo, cópialo a tu biblioteca: tu copia tendrá prioridad en este PC.`, 'muted');
+        : item && item.locked
+          ? 'Lo publicó el administrador: solo él puede cambiarlo o borrarlo. Si necesitas otra versión, cópialo a tu biblioteca: tu copia tendrá prioridad en este PC.'
+          : `Del equipo, solo lectura (tu rol es ${t ? t.roleLabel : 'lector'}). Para cambiarlo, cópialo a tu biblioteca: tu copia tendrá prioridad en este PC.`, 'muted');
     }
     renderList();
   }
@@ -359,8 +363,8 @@ Eres un agente que ...
       const pool = team ? (state.data.team ? state.data.team[kind] : []) : state.data[kind];
       const listed = pool.find((i) => i.name === name) || { targets: [] };
       state.isNew = false;
-      const readOnly = team && !(state.data.team && state.data.team.canEdit);
-      showEditor(kind, name, item.content, { ...item, targets: listed.targets, shadowed: listed.shadowed }, { readOnly, source });
+      const readOnly = team && (!(state.data.team && state.data.team.canEdit) || !!listed.locked);
+      showEditor(kind, name, item.content, { ...item, targets: listed.targets, shadowed: listed.shadowed, locked: !!listed.locked }, { readOnly, source });
     } catch (e) { alertMsg(e); }
   }
 

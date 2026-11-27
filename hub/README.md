@@ -1,6 +1,6 @@
-# Agents RAM Hub
+# Agents Code Hub
 
-The team server for Agents RAM, and the source of truth for the team: users and roles
+The team server for Agents Code, and the source of truth for the team: users and roles
 (administrator, editor, reader), the team library (skills with their files, agents) with version
 history, projects (a name plus required or optional GitHub repos, with no paths, and shared
 folders of files) and who can see each one, the facts
@@ -80,7 +80,7 @@ and the old key stop working.
 | Variable | Default | Purpose |
 |---|---|---|
 | `HUB_PUBLIC_URL` | from the request | Base URL used in invitation links |
-| `HUB_NAME` | `Agents RAM` | Team name shown to members (also editable from the dashboard) |
+| `HUB_NAME` | `Agents Code` | Team name shown to members (also editable from the dashboard) |
 | `HUB_DATA_DIR` | `./data` | Where `hub.db` lives |
 | `PORT` / `HOST` | `8787` / `0.0.0.0` | Listening address |
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Revisa que Agents RAM esté funcionando de verdad: hooks registrados (Claude
+// Revisa que Agents Code esté funcionando de verdad: hooks registrados (Claude
 // Code, Codex y Cursor), servidor MCP, Ollama al día, vectores guardados y
 // errores recientes. Sale con código 1 si hay algo que corregir. Solo lee,
 // salvo con --clear-errors, que únicamente vacía el log de errores.
@@ -124,7 +124,7 @@ function checkDesktop() {
   if (sc('is-enabled', 'agents-ram-viewer.service') !== 'enabled') console.log('  - no arranca con la sesión (se activa desde el icono de la barra)');
   spawnSync('busctl', ['--user', 'status', 'io.github.agentsram.Tray']).status === 0
     ? ok('Icono en la barra superior')
-    : console.log('  - el icono de la barra no está corriendo (se abre con "Agents RAM" en el menú de aplicaciones)');
+    : console.log('  - el icono de la barra no está corriendo (se abre con "Agents Code" en el menú de aplicaciones)');
 }
 
 function checkDb() {
@@ -239,7 +239,7 @@ function clearErrors() {
 
 (async () => {
   if (process.argv.includes('--clear-errors')) return clearErrors();
-  console.log('Agents RAM · diagnóstico');
+  console.log('Agents Code · diagnóstico');
   checkHooks();
   checkMcp();
   checkLibrary();

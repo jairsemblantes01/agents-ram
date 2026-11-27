@@ -37,6 +37,7 @@ function printSync(r, log) {
   if (r.folders && (r.folders.uploaded || r.folders.downloaded || r.folders.removed)) log(`  Carpetas compartidas: ${r.folders.uploaded} subido(s), ${r.folders.downloaded} descargado(s), ${r.folders.removed} quitado(s)`);
   for (const x of (r.folders && r.folders.skipped) || []) log(`  ! ${x}: no se actualizó porque lo cambiaste en este PC`);
   if (r.unplaced) log(`  ${r.unplaced} nota(s) esperan a que clones su proyecto (ver: node bin/team.js guide)`);
+  for (const k of r.restored || []) log(`  ! ${k}: lo publicó el administrador y solo él puede cambiarlo; tu copia volvió a la del equipo`);
   for (const c of r.conflicts) log(`  ! conflicto en ${c}: resuélvelo con node bin/team.js resolve ${c.replace('/', ' ')} theirs|mine`);
   for (const w of r.warnings) log(`  ! ${w}`);
 }
@@ -85,6 +86,12 @@ async function main(args) {
       printGuide(r.guide, log);
       log('');
       return printSync(r, log);
+    }
+    case 'sync-all': {
+      // Todo de una vez: equipo, documentos de los agentes y reparto de la biblioteca.
+      const r = await require('../lib/sync-all').syncAll();
+      r.summary.forEach((l) => log(l));
+      return null;
     }
     case 'sync': {
       if (!team.readConfig()) return null;

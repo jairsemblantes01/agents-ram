@@ -22,7 +22,7 @@ function startHub() {
     child.stdout.on('data', (c) => {
       out += c;
       const token = (/(arh_admin_\S+)/.exec(out) || [])[1];
-      if (token && out.includes('Agents RAM Hub en el puerto')) resolve({ child, token, url: `http://127.0.0.1:${port}` });
+      if (token && out.includes('Agents Code Hub en el puerto')) resolve({ child, token, url: `http://127.0.0.1:${port}` });
     });
     child.on('exit', (code) => reject(new Error(`el hub terminó (${code}): ${out}`)));
     setTimeout(() => reject(new Error('el hub no arrancó')), 8000);
@@ -153,4 +153,13 @@ test('reportes de actividad: diario, por sesión, desactivado; solo invitados; s
   B = as(ana);
   B.db.addObservation(B.db.openDb(), { session_id: 'ana-s3', project_path: repo, kind: 'user_prompt', summary: 'User asked: tercera' });
   assert.strictEqual((await B.team.sync(ana.opts)).reports, 0);
+});
+
+test('resumen del modelo local: solo con material, para que no invente', () => {
+  const { hasMaterial } = require('../lib/reports');
+  const base = { answers: 0, filesTotal: 0, commits: [] };
+  assert.strictEqual(hasMaterial({ ...base, prompts: 1 }), false, 'un «hola» sin respuesta ni cambios no se resume');
+  assert.strictEqual(hasMaterial({ ...base, answers: 1 }), true);
+  assert.strictEqual(hasMaterial({ ...base, filesTotal: 2 }), true);
+  assert.strictEqual(hasMaterial({ ...base, commits: [{}] }), true);
 });

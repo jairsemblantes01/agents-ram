@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Icono de Agents RAM en la barra superior.
+"""Icono de Agents Code en la barra superior.
 
 Sin dependencias fuera de las que trae Ubuntu: habla StatusNotifierItem y
 com.canonical.dbusmenu directamente por D-Bus con Gio (los mismos protocolos
@@ -59,7 +59,7 @@ def detached(args):
 
 def notify(summary, body='', actions=None):
     """Notificación de escritorio. Con acciones devuelve la que se eligió (bloquea)."""
-    cmd = ['notify-send', '--app-name=Agents RAM', f'--icon={APP_ICON}', summary, body]
+    cmd = ['notify-send', '--app-name=Agents Code', f'--icon={APP_ICON}', summary, body]
     if not shutil.which('notify-send'):
         return None
     if not actions:
@@ -144,7 +144,7 @@ def do_doctor():
     out = res.stdout + res.stderr
     path = save_report('doctor.txt', out)
     last = (out.strip().splitlines() or [''])[-1]
-    title = 'Agents RAM está en orden' if res.returncode == 0 else 'Agents RAM: hay cosas por revisar'
+    title = 'Agents Code está en orden' if res.returncode == 0 else 'Agents Code: hay cosas por revisar'
     if notify(title, last, {'ver': 'Ver diagnóstico'}) == 'ver':
         detached(['xdg-open', path])
 
@@ -193,7 +193,7 @@ def check_team_events():
     lines = [e.get('summary', '') for e in events[:5]]
     more = f'\n… y {len(events) - 5} más' if len(events) > 5 else ''
     title = 'Novedad en tu equipo' if len(events) == 1 else f'{len(events)} novedades en tu equipo'
-    if notify(title, '\n'.join(lines) + more, {'abrir': 'Abrir Agents RAM'}) == 'abrir':
+    if notify(title, '\n'.join(lines) + more, {'abrir': 'Abrir Agents Code'}) == 'abrir':
         GLib.idle_add(lambda: ensure_viewer(then=open_window) and False)
 
 
@@ -403,7 +403,7 @@ class Tray:
         sep = {'type': 'separator'}
         busy = lambda key, label: {'label': label + ('…' if key in self.busy else ''), 'enabled': key not in self.busy}  # noqa: E731
         return [
-            (1, {'label': 'Abrir Agents RAM'}, self.open),
+            (1, {'label': 'Abrir Agents Code'}, self.open),
             (2, sep, None),
             (3, {'label': self.status_text(), 'enabled': False}, None),
             (4, {'label': 'Iniciar la vista', 'visible': not self.up}, lambda: self.service('start')),
@@ -482,9 +482,9 @@ class Tray:
 
     def sni_property(self, conn, sender, path, iface, prop):
         icon = self.icon_name()
-        tip = ('', [], 'Agents RAM', self.status_text())
+        tip = ('', [], 'Agents Code', self.status_text())
         values = {
-            'Category': ('s', 'ApplicationStatus'), 'Id': ('s', 'agents-ram'), 'Title': ('s', 'Agents RAM'),
+            'Category': ('s', 'ApplicationStatus'), 'Id': ('s', 'agents-ram'), 'Title': ('s', 'Agents Code'),
             'Status': ('s', 'Active'), 'WindowId': ('i', 0), 'IconName': ('s', icon),
             'IconThemePath': ('s', ICON_DIR), 'IconPixmap': ('a(iiay)', self.pixmaps[icon]),
             'OverlayIconName': ('s', ''), 'AttentionIconName': ('s', ''),
@@ -593,7 +593,7 @@ def main():
             notify('No se pudo iniciar la vista', f'Revisa: journalctl --user -u {SERVICE}')
         return None
     if not request_name(conn, TRAY_NAME):
-        print('Agents RAM ya está en la barra superior.', file=sys.stderr)
+        print('Agents Code ya está en la barra superior.', file=sys.stderr)
         return None
     tray = Tray(conn)
     tray.register()

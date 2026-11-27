@@ -818,3 +818,14 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .set-switch input, .set-feature input { width: auto; flex: 0 0 auto; }
 .set-switch > span, .set-feature > span { flex: 1; min-width: 0; }
 .team-card label.set-switch, .team-card label.set-feature { flex-direction: row; font-size: 13px; color: var(--text); gap: 10px; }
+
+/* Botón «Sincronizar» de la cabecera */
+.sync-all { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.sync-all:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.sync-all:disabled { cursor: progress; opacity: .8; }
+.sync-all .ic { width: 15px; height: 15px; margin: 0; }
+.sync-all.busy .ic { animation: sync-spin 1s linear infinite; }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync-all.busy .ic { animation: none; } }
+.toast.good { border-color: color-mix(in srgb, var(--user_prompt) 45%, var(--border)); }
+.toast.good > .ic { color: var(--user_prompt); }

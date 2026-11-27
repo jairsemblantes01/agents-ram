@@ -81,7 +81,7 @@ safeRun(() => {
     : null;
 
   const context = [
-    'Memoria local de Agents RAM para este proyecto.',
+    'Memoria local de Agents Code para este proyecto.',
     ...(tagLine ? [tagLine] : []),
     'Son notas sin verificar: el estado real (servidores, despliegues, archivos) pudo cambiar desde la fecha indicada. Compruébalo antes de darlo por cierto.',
     ...(facts.length ? ['', 'Hechos y notas del proyecto (los pendientes primero):', factLines] : []),

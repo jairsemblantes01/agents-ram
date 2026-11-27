@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Instala Agents RAM en Claude Code, Codex y Cursor: los cuatro hooks y el
+// Instala Agents Code en Claude Code, Codex y Cursor: los cuatro hooks y el
 // servidor MCP, con una sola base de memoria. Es idempotente y conserva el
 // resto de cada archivo (deja un .bak antes de cambiarlo).
 //   node bin/install.js                    todos los clientes presentes
 //   node bin/install.js --client cursor    solo uno (claude | codex | cursor)
 //   node bin/install.js --dry-run          muestra qué haría, sin escribir
-//   node bin/install.js --uninstall        quita solo lo de Agents RAM
+//   node bin/install.js --uninstall        quita solo lo de Agents Code
 //   node bin/install.js --join <enlace> --name "Tu nombre"
 //                                          instala, se une al equipo y muestra qué carpetas y repos tener
 //   node bin/install.js --no-local-ai      instala con el modelo local (Ollama) apagado,
@@ -110,7 +110,7 @@ function installLibrary({ dryRun, uninstall, client }) {
 function run(args) {
   // Sin --client: Claude Code siempre, Codex y Cursor solo si están instalados.
   const targets = args.client ? [args.client] : CLIENTS.filter((c) => c === 'claude' || fs.existsSync(path.join(home, DIRS[c])));
-  console.log(`Agents RAM · ${args.uninstall ? 'desinstalar' : 'instalar'}${args.dryRun ? ' (simulación, no se escribe nada)' : ''}`);
+  console.log(`Agents Code · ${args.uninstall ? 'desinstalar' : 'instalar'}${args.dryRun ? ' (simulación, no se escribe nada)' : ''}`);
   for (const client of targets) {
     console.log(`\n${NAMES[client]}`);
     installHooks(client, args);

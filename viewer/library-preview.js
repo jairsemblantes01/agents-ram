@@ -172,14 +172,14 @@
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    $('#lib-modes-hint').textContent = HINTS[mode];
+    $('#lib-modes-hint').textContent = ta.readOnly ? 'Solo lectura' : HINTS[mode];
     render();
     if (mode === 'code') ta.focus();
   }
 
   document.querySelectorAll('.lib-modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   ta.addEventListener('input', () => { if (mode !== 'code') renderSoon(); });
-  document.addEventListener('lib:content-loaded', () => { editing = null; render(); });
+  document.addEventListener('lib:content-loaded', () => { editing = null; $('#lib-modes-hint').textContent = ta.readOnly ? 'Solo lectura' : HINTS[mode]; render(); });
   document.addEventListener('lib:content-changed', render);
   // Guardar con un bloque abierto: primero se aplica el bloque.
   $('#lib-editor').addEventListener('submit', () => commit(), true);
