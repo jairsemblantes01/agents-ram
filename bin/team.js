@@ -32,6 +32,7 @@ function printSync(r, log) {
   log(`Subido: ${r.pushed.items} cambio(s) de biblioteca, ${r.pushed.notes} hecho(s)/nota(s).`);
   log(`Recibido: ${r.pulled.items} cambio(s) de biblioteca, ${r.pulled.notes} hecho(s)/nota(s).`);
   for (const p of r.projects) log(`  📁 ${p.name}: ${p.found}/${p.repos} repos encontrados en este equipo${p.folders ? `, ${p.folders} carpeta(s) compartida(s)` : ''}`);
+  for (const x of r.discovered || []) log(`  ✓ «${x.project}» ya estaba en este PC: se usa ${x.folder}${x.missing.length ? ` (falta clonar ahí: ${x.missing.join(', ')})` : ''}`);
   for (const x of r.addedRepos || []) log(`  + repo nuevo en «${x.project}»: ${x.path} ← ${x.slug}`);
   for (const x of r.newRequired || []) log(`  ! repo requerido nuevo en «${x.project}»: ${x.path} ← ${x.slug}\n      ${x.clone}`);
   if (r.folders && (r.folders.uploaded || r.folders.downloaded || r.folders.removed)) log(`  Carpetas compartidas: ${r.folders.uploaded} subido(s), ${r.folders.downloaded} descargado(s), ${r.folders.removed} quitado(s)`);
@@ -42,13 +43,21 @@ function printSync(r, log) {
   for (const w of r.warnings) log(`  ! ${w}`);
 }
 
+const FOLDER_SOURCE = { chosen: 'la elegiste o se encontró en este PC', local: 'la de tu proyecto local', team: 'sugerida por el equipo; si ya lo tienes en otra parte, indícala' };
+
+// Lo que hay y lo que falta de cada proyecto. Antes de clonar: si ya lo tienes,
+// se indica su carpeta (locate) y solo se clona lo que falte, dentro de ella.
 function printGuide(guide, log) {
   if (!guide.length) return log('No tienes proyectos asignados todavía.');
   for (const p of guide) {
-    log(`📁 ${p.name}  →  ${p.folder}`);
+    log(`📁 ${p.name}  →  ${p.folder}  (${FOLDER_SOURCE[p.folderSource] || ''})`);
     for (const r of p.repos) log(`   ${r.root ? '✓' : r.required ? '✗' : '○'} ${r.path.padEnd(16)} ${r.slug}${r.required ? '' : ' (opcional)'}${r.root ? `  (${r.root})` : `\n       ${r.clone}`}`);
     for (const f of p.folders || []) log(`   📂 ${f.path.padEnd(15)} carpeta compartida → ${f.target}`);
+    if (p.repos.some((r) => !r.root)) {
+      log(`   ¿Ya tienes este proyecto en otra carpeta? No lo vuelvas a clonar: node bin/team.js locate "${p.name}" <carpeta>`);
+    }
   }
+  log('\nPara buscar en todo el PC los repos que ya tengas clonados: node bin/team.js discover');
 }
 
 async function main(args) {
@@ -98,6 +107,52 @@ async function main(args) {
       return printSync(await team.sync(), log);
     }
     case 'guide': return printGuide(team.guide(), log);
+    case 'login': {
+      // Entrar con tu usuario en este PC (enlace creado en otro PC tuyo o por el administrador).
+      const r = await team.login(a, { workspace: flag(args, '--dir') || undefined });
+      log(`✓ Entraste como ${r.name} (${team.ROLE_LABEL[r.role]}) en «${team.status().hubName}».`);
+      for (const p of r.found || []) log(`  📁 ${p.name} → ${p.folder}${p.foundNow ? '  (ya lo tenías: se usa esta carpeta)' : ''}${p.missing.length ? `  · falta: ${p.missing.map((m) => m.path).join(', ')}` : ''}`);
+      return log('Ver lo que falta clonar: node bin/team.js guide');
+    }
+    case 'login-link': {
+      // Enlace para entrar con tu usuario en otro PC (o, si eres administrador, `login-link <id-usuario>`).
+      const r = await team.createLoginLink(a || null);
+      log(`Enlace para ${r.user} (sirve una vez, caduca ${r.expires_at} UTC):\n  ${r.url}`);
+      return log(`En el otro PC: node bin/team.js login "${r.url}"  (o node bin/install.js --login "${r.url}")`);
+    }
+    case 'devices': {
+      const list = await team.listDevices();
+      if (!list.length) return log('Solo este PC entra con tu usuario.');
+      for (const d of list) log(`#${d.id}  ${d.label} · desde ${d.created_at}${d.last_used ? ` · usado ${d.last_used}` : ''}`);
+      return log('Quitarle el acceso a uno: node bin/team.js revoke-device <id>');
+    }
+    case 'revoke-device': await team.revokeDevice(a); return log(`PC #${a}: ya no entra con tu usuario.`);
+    case 'locate-repo': {
+      // Ruta manual de un repo: locate-repo "<proyecto>" <repo> <carpeta> (sin carpeta: se vuelve a buscar solo).
+      if (!a || !b) throw new Error('Usa: node bin/team.js locate-repo "<proyecto>" <repo> <carpeta>');
+      const r = team.locateRepo(a, b, c || null);
+      return log(r.root ? `${r.project} · ${r.path} → ${r.root}${r.mismatch ? '  (ojo: el remoto de esa carpeta no es este repo)' : ''}` : `${r.project} · ${r.path}: se vuelve a buscar solo`);
+    }
+    case 'discover': case 'buscar': {
+      // Busca en el PC los repos de los proyectos del equipo que ya tengas clonados.
+      for (const p of team.discover()) {
+        log(`📁 ${p.name} → ${p.folder}${p.foundNow ? '  (encontrada en este PC)' : ''}`);
+        for (const r of p.found) log(`   ✓ ${r.path.padEnd(16)} ${r.root}`);
+        for (const r of p.missing) log(`   ${r.required ? '✗' : '○'} ${r.path.padEnd(16)} falta: ${r.clone}`);
+      }
+      return null;
+    }
+    case 'locate': case 'ubicar': {
+      // «El proyecto entero está en esta carpeta»: sus repos se buscan dentro.
+      if (!a) throw new Error('Usa: node bin/team.js locate "<proyecto>" <carpeta>   (sin carpeta: vuelve a la sugerida)');
+      const p = team.locate(a, b || null);
+      log(`📁 ${p.name} → ${p.folder}`);
+      for (const r of p.found) log(`   ✓ ${r.path.padEnd(16)} ${r.root}`);
+      for (const r of p.missing) log(`   ${r.required ? '✗' : '○'} ${r.path.padEnd(16)} no está en esa carpeta: ${r.clone}`);
+      for (const f of p.folders.filter((x) => !x.present)) log(`   📂 ${f.path.padEnd(15)} carpeta compartida: se descarga al sincronizar en ${f.target}`);
+      if (!p.missing.length) log('   Todo el proyecto está en esa carpeta: no hay que clonar nada.');
+      return null;
+    }
     case 'resolve': return log(JSON.stringify(team.resolveConflict(a, b, c)));
     case 'leave': {
       const r = team.leave();

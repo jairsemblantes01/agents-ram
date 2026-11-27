@@ -275,6 +275,41 @@ if (/'fact',\s*'note'\)/.test(db.prepare("SELECT sql FROM sqlite_master WHERE na
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
+
+// Varios PCs por persona: cada PC extra tiene su propia llave (revocable), que se
+// obtiene con un enlace de inicio de sesión de un solo uso. Las notas guardan de
+// qué PC vienen, para que en un PC nuevo también lleguen las propias.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS user_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_used TEXT
+  );
+  CREATE TABLE IF NOT EXISTS login_codes (
+    code_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_by INTEGER NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0
+  );
+  -- Skills y agentes de cada persona en cada proyecto (los suyos, en todos sus PCs).
+  CREATE TABLE IF NOT EXISTS user_items (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('skills', 'agents')),
+    name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    files TEXT NOT NULL DEFAULT '[]',
+    version INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, project_id, kind, name)
+  );
+`);
+addColumn('notes', 'device', 'TEXT');
 const getMeta = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
 const setMeta = (k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
 const hubName = () => getMeta('name') || process.env.HUB_NAME || 'Agents Code';
@@ -368,7 +403,15 @@ function publicBase(req) {
 function auth(req) {
   const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '');
   if (!m) return null;
-  const user = db.prepare('SELECT id, name, role FROM users WHERE token_hash = ? AND revoked = 0').get(sha256(m[1]));
+  const h = sha256(m[1]);
+  let user = db.prepare('SELECT id, name, role FROM users WHERE token_hash = ? AND revoked = 0').get(h);
+  if (!user) {
+    const t = db.prepare('SELECT t.id AS token_id, u.id, u.name, u.role FROM user_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND u.revoked = 0').get(h);
+    if (t) {
+      db.prepare("UPDATE user_tokens SET last_used = datetime('now') WHERE id = ?").run(t.token_id);
+      user = { id: t.id, name: t.name, role: t.role };
+    }
+  }
   if (user) db.prepare("UPDATE users SET last_seen = datetime('now') WHERE id = ?").run(user.id);
   return user || null;
 }
@@ -631,6 +674,29 @@ function cloneCommands(projects, root) {
   return out.join('\n');
 }
 
+function loginPageHtml(req, code) {
+  const link = `${publicBase(req)}/l/${code}`;
+  const row = db.prepare('SELECT l.*, u.name FROM login_codes l JOIN users u ON u.id = l.user_id WHERE l.code_hash = ?').get(sha256(code));
+  const ok = row && !row.used && row.expires_at > nowSql();
+  const install = `git clone ${REPO_URL}\ncd agents-ram && npm install\nnode bin/install.js --login "${link}"`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrar · ${esc(hubName())}</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --panel:#171a21; --border:#262b36; --text:#e6e8ec; --muted:#8b93a3; --accent:#6ea8fe; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 16px; } h1 { font-size: 22px; margin: 0 0 6px; } p { color: var(--muted); }
+  pre { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow:auto; color: var(--text); font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 18px 0; } .bad { border-color: #ff6b6b; } b { color: var(--text); }
+</style></head><body><main>
+${ok ? `<h1>Entrar como ${esc(row.name)} en ${esc(hubName())} desde este PC</h1>
+<p>Este PC usará tu mismo usuario del equipo: recibe tus proyectos, la biblioteca del equipo, los hechos y notas, y tus skills y agentes de cada proyecto. Si ya tienes los repos clonados aquí, no los vuelvas a clonar: Agents Code los busca en tu PC.</p>
+<div class="card"><b>Si Agents Code no está instalado en este PC</b><pre>${esc(install)}</pre></div>
+<div class="card"><b>Si ya está instalado</b><pre>node bin/team.js login "${esc(link)}"</pre><p>O pega el enlace en la vista: Biblioteca → Equipo → Entrar con tu usuario.</p></div>
+<p>El enlace sirve una sola vez y caduca el ${esc(row.expires_at)} UTC. No lo compartas: da acceso a tu usuario.</p>`
+    : '<div class="card bad"><b>Este enlace ya no es válido.</b><p>Caducó o ya se usó. Crea uno nuevo desde un PC donde ya hayas entrado (Biblioteca → Equipo → Usar tu usuario en otro PC), o pídeselo al administrador.</p></div>'}
+</main></body></html>`;
+}
+
 function invitePage(req, code, invite) {
   const link = `${publicBase(req)}/i/${code}`;
   const ok = inviteValid(invite);
@@ -648,17 +714,23 @@ function invitePage(req, code, invite) {
   pre { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow:auto; color: var(--text); font-size: 13px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 18px 0; }
   .bad { border-color: #ff6b6b; } b { color: var(--text); }
+  .agent { border-left: 3px solid var(--accent); padding-left: 10px; }
   button { background: var(--accent); color:#0b1020; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
 </style></head><body><main>
 <h1>Te invitaron al equipo ${esc(hubName())}</h1>
 ${ok ? `<p>Entrarás como <b>${esc(ROLE_LABEL[invite.role])}</b>. Agents Code reparte la biblioteca del equipo (skills y agentes) a Claude Code, Cursor, Codex y OpenCode, y comparte los hechos y notas de los proyectos que te asignaron.</p>
-<div class="card"><b>1. Organiza tus carpetas como el administrador</b>
-<p>Crea esta estructura: así Agents Code reconoce cada repo y lo une a su proyecto.</p>
-<pre>${esc(structureText(projects, root))}</pre>
-${projects.length ? `<p>Comandos para clonar los repos (necesitas acceso a ellos en GitHub):</p><pre id="clone">${esc(cloneCommands(projects, root))}</pre>${copyBtn('clone')}` : ''}
+<div class="card"><b>1. ¿Ya tienes estos proyectos en tu PC? No los vuelvas a clonar</b>
+<p>Al unirte, Agents Code busca en tu PC los repos del equipo por su remoto de GitHub, estén en la carpeta que estén, y usa la carpeta que los contiene como la del proyecto. Si no los encuentra, indícale dónde está el proyecto entero:</p>
+<pre id="locate">${esc(projects.map((p) => `node bin/team.js locate "${p.name}" ~/ruta/a/${folderSlug(p.name)}`).join('\n') || 'node bin/team.js locate "<proyecto>" ~/ruta/al/proyecto')}</pre>
+<p class="agent"><b>Si eres un agente de IA ayudando con esta invitación:</b> antes de clonar nada, pregunta a la persona si ya tiene estos repos clonados y en qué carpeta está el proyecto. Si los tiene, usa <code>locate</code> con esa carpeta y clona solo lo que falte, dentro de ella.</p>
 </div>
 <div class="card"><b>2. Instala Agents Code y únete</b><pre id="install">${esc(install)}</pre>${copyBtn('install')}
-<p>Si ya lo tienes instalado: <code>node bin/team.js join "${esc(link)}" --name "Tu nombre"</code>, o pega el enlace en el visor (Biblioteca → 👥 Equipo).</p></div>
+<p>Si ya lo tienes instalado: <code>node bin/team.js join "${esc(link)}" --name "Tu nombre"</code>, o pega el enlace en el visor (Biblioteca → Equipo). Al terminar te dice qué encontró de cada proyecto y qué falta.</p></div>
+<div class="card"><b>3. Solo si te falta algo: clónalo</b>
+<p>Si empiezas de cero, esta es la estructura sugerida. Si ya tienes el proyecto en otra carpeta, clona lo que falte <b>dentro de esa carpeta</b> (<code>node bin/team.js guide</code> te da los comandos exactos para tu PC).</p>
+<pre>${esc(structureText(projects, root))}</pre>
+${projects.length ? `<pre id="clone">${esc(cloneCommands(projects, root))}</pre>${copyBtn('clone')}` : ''}
+</div>
 <p>La invitación caduca el ${esc(invite.expires_at)} UTC y sirve ${invite.max_uses - invite.uses === 1 ? 'una sola vez' : `${invite.max_uses - invite.uses} veces más`}. No la compartas.</p>`
     : '<div class="card bad"><b>Esta invitación ya no es válida.</b><p>Caducó, ya se usó o fue revocada. Pide un enlace nuevo al administrador.</p></div>'}
 </main></body></html>`;
@@ -677,6 +749,29 @@ async function route(req, res) {
   if (inv && m === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
     return res.end(invitePage(req, inv[1], findInvite(inv[1])));
+  }
+
+  const loginPage = /^\/l\/([A-Za-z0-9_-]+)$/.exec(p);
+  if (loginPage && m === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
+    return res.end(loginPageHtml(req, loginPage[1]));
+  }
+
+  if (p === '/api/login' && m === 'POST') {
+    if (tooManyAttempts(req)) return send(res, 429, { error: 'Demasiados intentos; espera unos minutos' });
+    const body = await readJson(req);
+    const row = db.prepare('SELECT * FROM login_codes WHERE code_hash = ?').get(sha256(String(body.code || '')));
+    const u = row && db.prepare('SELECT id, name, role, revoked FROM users WHERE id = ?').get(row.user_id);
+    if (!row || row.used || row.expires_at <= nowSql() || !u || u.revoked) return send(res, 403, { error: 'El enlace no es válido: caducó, ya se usó o fue revocado. Crea uno nuevo.' });
+    const token = `arh_${randomToken()}`;
+    const label = String(body.label || '').trim().slice(0, 80) || 'otro PC';
+    db.transaction(() => {
+      db.prepare('UPDATE login_codes SET used = 1 WHERE code_hash = ?').run(row.code_hash);
+      db.prepare('INSERT INTO user_tokens (user_id, token_hash, label) VALUES (?, ?, ?)').run(u.id, sha256(token), label);
+      event(u.id, 'login', `${u.name} entró desde otro PC (${label})`);
+    })();
+    const user = { id: u.id, name: u.name, role: u.role };
+    return send(res, 200, { token, user, hub: { name: hubName() }, projects: projectRows(visibleProjectIds(user)) });
   }
 
   if (p === '/api/join' && m === 'POST') {
@@ -733,7 +828,9 @@ async function route(req, res) {
     if ((changes.length || notes.length) && user.role === 'viewer') throw fail(403, 'Los lectores no pueden subir cambios');
     db.transaction(() => {
       for (const c of changes.slice(0, 500)) results.items.push(applyItem(user, c));
-      const ins = db.prepare('INSERT OR IGNORE INTO notes (project_id, kind, text, repo, author_id, client_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      const ins = db.prepare('INSERT OR IGNORE INTO notes (project_id, kind, text, repo, author_id, client_key, created_at, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      // Con varios PCs, la clave incluye el PC: los números locales se repiten entre PCs.
+      const device = typeof body.device === 'string' && /^[a-z0-9]{6,32}$/.test(body.device) ? body.device : null;
       const perProject = new Map();
       const shareOf = new Map();
       const allowed = (pid) => {
@@ -744,7 +841,7 @@ async function route(req, res) {
         const pid = Number(n.projectId);
         if (!visible.has(pid) || !KIND_SETTING[n.kind] || typeof n.text !== 'string' || !n.text.trim()) { results.notes.push({ localId: n.localId, status: 'rejected' }); continue; }
         if (!allowed(pid).includes(n.kind)) { results.notes.push({ localId: n.localId, status: 'disabled' }); continue; }
-        const r = ins.run(pid, n.kind, n.text.slice(0, 4000), typeof n.repo === 'string' ? n.repo.slice(0, 200) : null, user.id, `${user.id}:${String(n.localId).slice(0, 80)}`, String(n.createdAt || nowSql()).slice(0, 19));
+        const r = ins.run(pid, n.kind, n.text.slice(0, 4000), typeof n.repo === 'string' ? n.repo.slice(0, 200) : null, user.id, device ? `${user.id}:${device}:${String(n.localId).slice(0, 80)}` : `${user.id}:${String(n.localId).slice(0, 80)}`, String(n.createdAt || nowSql()).slice(0, 19), device);
         results.notes.push({ localId: n.localId, status: r.changes ? 'ok' : 'duplicate' });
         if (r.changes) perProject.set(pid, (perProject.get(pid) || 0) + 1);
       }
@@ -772,7 +869,7 @@ async function route(req, res) {
       // Solo los tipos que el proyecto comparte ahora (el cursor avanza igual: lo
       // desactivado no se reenvía si se vuelve a activar… salvo que el cliente reinicie su cursor).
       const kinds = kindsAllowed(parseShare(db.prepare('SELECT share FROM projects WHERE id = ?').get(pid).share));
-      const rows = kinds.length ? db.prepare(`SELECT n.id, n.project_id, n.kind, n.text, n.repo, n.created_at, n.author_id, u.name AS author
+      const rows = kinds.length ? db.prepare(`SELECT n.id, n.project_id, n.kind, n.text, n.repo, n.created_at, n.author_id, n.device, u.name AS author
         FROM notes n JOIN users u ON u.id = n.author_id WHERE n.project_id = ? AND n.id > ? AND n.kind IN (${kinds.map(() => '?').join(',')}) ORDER BY n.id LIMIT 2000`).all(pid, since, ...kinds) : [];
       newNotes.push(...rows);
       nextCursors[pid] = rows.length ? rows[rows.length - 1].id : since;
@@ -837,6 +934,62 @@ async function route(req, res) {
       return send(res, 200, { ok: true });
     }
     return send(res, 404, { error: 'No encontrado' });
+  }
+
+  // Enlace para entrar con este usuario desde otro PC. Cada persona crea el suyo;
+  // el administrador puede crearlo para cualquiera (p. ej. si perdió su PC).
+  if (p === '/api/login-codes' && m === 'POST') {
+    const body = await readJson(req);
+    const target = body.userId ? Number(body.userId) : user.id;
+    if (target !== user.id && user.role !== 'admin') return send(res, 403, { error: 'Solo el administrador crea enlaces para otras personas' });
+    const t = db.prepare('SELECT id, name, revoked FROM users WHERE id = ?').get(target);
+    if (!t || t.revoked) return send(res, 404, { error: 'No existe ese usuario' });
+    const code = randomToken(18);
+    const minutes = target === user.id ? 30 : 24 * 60;
+    const expires = new Date(Date.now() + minutes * 60000).toISOString().slice(0, 19).replace('T', ' ');
+    db.prepare('INSERT INTO login_codes (code_hash, user_id, created_by, expires_at) VALUES (?, ?, ?, ?)').run(sha256(code), target, user.id, expires);
+    return send(res, 200, { url: `${publicBase(req)}/l/${code}`, user: t.name, expires_at: expires });
+  }
+  if (p === '/api/devices' && m === 'GET') {
+    return send(res, 200, db.prepare('SELECT id, label, created_at, last_used FROM user_tokens WHERE user_id = ? ORDER BY id').all(user.id));
+  }
+  const dev = /^\/api\/devices\/(\d+)$/.exec(p);
+  if (dev && m === 'DELETE') {
+    const r = db.prepare('DELETE FROM user_tokens WHERE id = ? AND (user_id = ? OR ? = 1)').run(Number(dev[1]), user.id, user.role === 'admin' ? 1 : 0);
+    return r.changes ? send(res, 200, { ok: true }) : send(res, 404, { error: 'No existe' });
+  }
+
+  // Skills y agentes de cada persona por proyecto: se sincronizan entre sus PCs.
+  if (p === '/api/my-items' && m === 'GET') {
+    const visible = visibleProjectIds(user);
+    return send(res, 200, db.prepare('SELECT project_id, kind, name, content, files, version, deleted, updated_at FROM user_items WHERE user_id = ?').all(user.id)
+      .filter((r) => visible.includes(r.project_id)).map((r) => ({ ...r, files: JSON.parse(r.files), deleted: !!r.deleted })));
+  }
+  if (p === '/api/my-items' && m === 'POST') {
+    const body = await readJson(req, MAX_BODY);
+    const visible = new Set(visibleProjectIds(user));
+    const results = [];
+    db.transaction(() => {
+      for (const c of (Array.isArray(body.items) ? body.items : []).slice(0, 300)) {
+        const pid = Number(c.projectId);
+        const key = { projectId: pid, kind: c.kind, name: c.name };
+        if (!visible.has(pid) || !['skills', 'agents'].includes(c.kind) || !NAME_RE.test(c.name || '')) { results.push({ ...key, status: 'invalid' }); continue; }
+        const cur = db.prepare('SELECT * FROM user_items WHERE user_id = ? AND project_id = ? AND kind = ? AND name = ?').get(user.id, pid, c.kind, c.name);
+        const base = c.baseVersion ?? null;
+        if (!c.force && (cur ? cur.version : null) !== base && !(cur && cur.deleted && base === null)) {
+          results.push({ ...key, status: 'conflict', current: { ...cur, files: JSON.parse(cur.files), deleted: !!cur.deleted } });
+          continue;
+        }
+        if (!c.deleted && typeof c.content !== 'string') { results.push({ ...key, status: 'invalid' }); continue; }
+        const files = c.deleted ? (cur ? cur.files : '[]') : JSON.stringify((Array.isArray(c.files) ? c.files : []).map((f) => ({ path: safeRelPath(f && f.path), data: f && f.data })).filter((f) => f.path && typeof f.data === 'string'));
+        const version = (cur ? cur.version : 0) + 1;
+        db.prepare(`INSERT INTO user_items (user_id, project_id, kind, name, content, files, version, deleted, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+          ON CONFLICT(user_id, project_id, kind, name) DO UPDATE SET content = excluded.content, files = excluded.files, version = excluded.version, deleted = excluded.deleted, updated_at = excluded.updated_at`)
+          .run(user.id, pid, c.kind, c.name, c.deleted ? (cur ? cur.content : '') : c.content, files, version, c.deleted ? 1 : 0);
+        results.push({ ...key, status: 'ok', version });
+      }
+    })();
+    return send(res, 200, { results });
   }
 
   // Presencia: «tengo una sesión de agente abierta» (o «la cerré»).
@@ -981,6 +1134,17 @@ async function route(req, res) {
     return undefined;
   }
 
+  if (p === '/api/admin/user-items' && m === 'GET') {
+    const q = (k) => url.searchParams.get(k);
+    const where = ['i.deleted = 0'];
+    const args = [];
+    if (q('user')) { where.push('i.user_id = ?'); args.push(Number(q('user'))); }
+    if (q('project')) { where.push('i.project_id = ?'); args.push(Number(q('project'))); }
+    return send(res, 200, db.prepare(`SELECT i.user_id, u.name AS user, i.project_id, p.name AS project, i.kind, i.name, i.content, i.files, i.version, i.updated_at
+      FROM user_items i JOIN users u ON u.id = i.user_id JOIN projects p ON p.id = i.project_id WHERE ${where.join(' AND ')} ORDER BY u.name, p.name, i.kind, i.name`).all(...args)
+      .map((r) => ({ ...r, files: JSON.parse(r.files) })));
+  }
+
   if (p === '/api/admin/presence' && m === 'GET') {
     const users = db.prepare('SELECT id FROM users WHERE revoked = 0').all();
     return send(res, 200, { now: nowSql(), users: Object.fromEntries(users.map((u) => [u.id, presenceOf(u.id)])) });
@@ -989,7 +1153,11 @@ async function route(req, res) {
   if (p === '/api/admin/state' && m === 'GET') {
     return send(res, 200, {
       hub: { name: hubName() },
-      users: db.prepare('SELECT id, name, role, revoked, created_at, last_seen FROM users ORDER BY id').all().map((u) => ({ ...u, groups: groupsOf(u.id), presence: presenceOf(u.id) })),
+      users: db.prepare('SELECT id, name, role, revoked, created_at, last_seen FROM users ORDER BY id').all().map((u) => ({
+        ...u, groups: groupsOf(u.id), presence: presenceOf(u.id),
+        devices: db.prepare('SELECT id, label, created_at, last_used FROM user_tokens WHERE user_id = ? ORDER BY id').all(u.id),
+        projectItems: db.prepare('SELECT COUNT(*) AS n FROM user_items WHERE user_id = ? AND deleted = 0').get(u.id).n,
+      })),
       now: nowSql(),
       groups: db.prepare('SELECT id, name FROM groups ORDER BY name COLLATE NOCASE').all()
         .map((g) => ({ ...g, members: db.prepare('SELECT user_id FROM group_members WHERE group_id = ?').all(g.id).map((r) => r.user_id) })),

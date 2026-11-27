@@ -86,6 +86,43 @@
       ul.appendChild(li);
       if (tree.open) loadTree(t.tag);
     }
+    const local = new Set(state.tags.map((t) => t.tag.toLowerCase()));
+    for (const p of (state.team && state.team.projects) || []) {
+      if (local.has(p.name.toLowerCase())) continue;
+      if (ul.querySelector('.lib-none')) ul.innerHTML = '';
+      const li = document.createElement('li');
+      li.className = 'team-missing';
+      li.innerHTML = `<details>
+        <summary><span class="lib-dot" style="background:hsl(${hue(p.name)} 70% 60%)"></span>
+          <span class="lib-item-name">${esc(p.name)} <span class="lib-tag">${ic('users')} equipo</span></span>
+          <span class="lib-item-desc">No se encontró en este PC: indica su carpeta</span></summary>
+        <div class="team-missing-body">
+          <span class="proj-muted">¿Ya lo tienes clonado? Indica la carpeta que contiene el proyecto entero (sus ${p.repos} repo(s) se buscan dentro).</span>
+          <input type="text" placeholder="~/Documentos/toc/${esc(p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'))}" spellcheck="false" aria-label="Carpeta de ${esc(p.name)}">
+          <div class="team-row"><button type="button" class="primary tm-use">Usar esta carpeta</button><button type="button" class="tm-find">Buscar en este PC</button></div>
+          <span class="lib-msg tm-msg"></span>
+        </div>
+      </details>`;
+      const say = (t, tone) => { const m = li.querySelector('.tm-msg'); m.textContent = t; m.className = `lib-msg tm-msg ${tone}`; };
+      li.querySelector('.tm-use').addEventListener('click', async () => {
+        const folder = li.querySelector('input').value.trim();
+        if (!folder) return say('Escribe la carpeta del proyecto', 'bad');
+        try {
+          const r = await api('POST', '/api/team/locate', { project: p.name, folder });
+          if (!r.found.length) return say(`En ${short(r.folder)} no hay repos de «${p.name}». Revisa la carpeta.`, 'bad');
+          await refresh();
+        } catch (e) { say(e.message, 'bad'); }
+      });
+      li.querySelector('.tm-find').addEventListener('click', async () => {
+        say('Buscando…', '');
+        try {
+          const r = (await api('POST', '/api/team/discover', {})).find((x) => x.id === p.id);
+          if (!r || !r.found.length) return say('No encontré sus repos en este PC. Indica la carpeta, o clónalos (Biblioteca → Equipo te da los comandos).', 'bad');
+          await refresh();
+        } catch (e) { say(e.message, 'bad'); }
+      });
+      ul.appendChild(li);
+    }
   }
 
   // --- Explorador de documentos de los agentes (.ai/**/*.md) --------------------------------
@@ -311,7 +348,27 @@
   const visibleSuggestions = () => { const d = dismissed.get(); return state.suggestions.filter((s) => !d.has(sugKey(s))); };
   const SUG_SHOWN = 3;
 
+  // ¿Estos repos (owner/nombre) son de un proyecto del equipo? Entonces la carpeta
+  // es ese proyecto: no hay que crear otro.
+  function teamProjectFor(slugs) {
+    const want = new Set(slugs.filter(Boolean).map((x) => String(x).toLowerCase()));
+    if (!want.size || !state.team) return null;
+    return (state.team.projects || []).find((p) => (p.slugs || []).some((k) => want.has(k.replace(/^[^/]+\//, '')))) || null;
+  }
+
   function suggestionCard(s, i) {
+    const teamP = s.type === 'group' ? teamProjectFor(s.repos.map((r) => r.slug)) : null;
+    if (teamP) {
+      return `<div class="proj-sug team" data-key="${esc(sugKey(s))}">
+      <div class="proj-sug-title">${ic('users')} ${crumbs(s.root)} tiene repos de <b>${esc(teamP.name)}</b>, proyecto de tu equipo: ${s.repos.map((r) => `<code>${esc(base(r.root))}</code>`).join(', ')}</div>
+      <div class="proj-sug-act">
+        <span>No crees otro proyecto: usa esta carpeta para «${esc(teamP.name)}». Lo que falte del proyecto se clona dentro de ella.</span>
+        <button type="button" class="primary proj-sug-team" data-project="${esc(teamP.name)}">Usar para «${esc(teamP.name)}»</button>
+        <button type="button" class="proj-sug-skip" title="No volver a sugerirlo en este navegador">Ignorar</button>
+      </div>
+      <div class="proj-sug-msg lib-msg"></div>
+    </div>`;
+    }
     const repos = s.type === 'group'
       ? s.repos.map((r) => `<code>${esc(base(r.root))}</code>${r.slug ? ` <span class="proj-muted">(${esc(r.slug)})</span>` : ''}`).join(', ')
       : (s.allRoots || s.roots).map((r) => crumbs(r)).join(', ');
@@ -402,12 +459,44 @@
     const hiddenCount = state.suggestions.length - sugs.length;
     const more = sugs.length > SUG_SHOWN && !state.showAllSug ? `<button type="button" class="proj-link" id="proj-sug-more">Ver ${sugs.length - SUG_SHOWN} sugerencia(s) más</button>` : '';
     const restore = hiddenCount ? `<button type="button" class="proj-link" id="proj-sug-restore">Restaurar ${hiddenCount} ignorada(s)</button>` : '';
-    sugBox.innerHTML = sugs.length || hiddenCount
+    // Proyectos del equipo sin ubicar cuyos repos sí están en carpetas con memoria de
+    // este PC: se ofrece usar la carpeta que los contiene (no crear otro proyecto).
+    const localNames = new Set(state.tags.map((t) => t.tag.toLowerCase()));
+    const teamFinds = ((state.team && state.team.projects) || []).filter((tp) => !localNames.has(tp.name.toLowerCase())).map((tp) => {
+      const want = new Set((tp.slugs || []).map((k) => k.replace(/^[^/]+\//, '')));
+      const roots = [...new Set(state.folders.filter((f) => f.repo && f.repo.slug && want.has(f.repo.slug.toLowerCase())).map((f) => f.repo.root))];
+      if (!roots.length) return null;
+      const split = roots.map((r) => r.split(state.sep));
+      let common = roots.length === 1 ? split[0].slice(0, -1) : [];
+      if (roots.length > 1) for (let i = 0; i < split[0].length && split.every((x) => x[i] === split[0][i]); i += 1) common.push(split[0][i]);
+      return { project: tp, roots, folder: common.join(state.sep) || state.sep };
+    }).filter((x) => x && x.folder !== state.home);
+    const teamHtml = teamFinds.map((x) => `<div class="proj-sug team">
+      <div class="proj-sug-title">${ic('users')} Tienes repos de <b>${esc(x.project.name)}</b>, proyecto de tu equipo: ${x.roots.map((r) => crumbs(r)).join(', ')}</div>
+      <div class="proj-sug-act">
+        <span>No crees otro proyecto: usa ${crumbs(x.folder)} para «${esc(x.project.name)}». Lo que falte se clona dentro de ella.</span>
+        <button type="button" class="primary proj-team-use" data-project="${esc(x.project.name)}" data-folder="${esc(x.folder)}">Usar para «${esc(x.project.name)}»</button>
+      </div>
+      <div class="proj-sug-msg lib-msg"></div>
+    </div>`).join('');
+    sugBox.innerHTML = (teamHtml ? `<h4 class="tag-h">Proyectos de tu equipo</h4>${teamHtml}` : '') + (sugs.length || hiddenCount
       ? `<h4 class="tag-h">Sugerencias</h4>${sugs.map(suggestionCard).join('')}<div class="proj-sug-foot">${more}${restore}</div>`
-      : '';
+      : '') + '<p id="proj-sug-done" class="lib-msg"></p>';
+    sugBox.querySelectorAll('.proj-team-use').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        const r = await api('POST', '/api/team/locate', { project: b.dataset.project, folder: b.dataset.folder });
+        await refresh();
+        const m = $('#proj-sug-done');
+        if (m) { m.textContent = `«${r.name}» usa ahora ${short(r.folder)}: ${r.found.length} repo(s) encontrados${r.missing.length ? `; faltan ${r.missing.map((x) => x.path).join(', ')} (clónalos dentro de esa carpeta)` : ''}.`; m.className = 'lib-msg good'; }
+      } catch (err) {
+        const m = b.closest('.proj-sug').querySelector('.proj-sug-msg');
+        m.textContent = err.message;
+        m.className = 'proj-sug-msg lib-msg bad';
+      }
+    }));
     $('#proj-sug-more')?.addEventListener('click', () => { state.showAllSug = true; renderOverview(); });
     $('#proj-sug-restore')?.addEventListener('click', () => { dismissed.set(new Set()); renderList(); renderOverview(); });
-    sugBox.querySelectorAll('.proj-sug').forEach((card) => {
+    sugBox.querySelectorAll('.proj-sug[data-key]').forEach((card) => {
       const s = sugs.find((x) => sugKey(x) === card.dataset.key);
       const input = card.querySelector('input');
       const go = async () => {
@@ -420,7 +509,19 @@
           m.className = 'proj-sug-msg lib-msg bad';
         }
       };
-      card.querySelector('.proj-sug-go').addEventListener('click', go);
+      card.querySelector('.proj-sug-go')?.addEventListener('click', go);
+      card.querySelector('.proj-sug-team')?.addEventListener('click', async (e) => {
+        try {
+          const r = await api('POST', '/api/team/locate', { project: e.target.dataset.project, folder: s.root || s.roots[0] });
+          await refresh();
+          const m = $('#proj-sug-done');
+          if (m) { m.textContent = `«${r.name}» usa ahora ${short(r.folder)}: ${r.found.length} repo(s) encontrados${r.missing.length ? `; faltan ${r.missing.map((x) => x.path).join(', ')} (clónalos dentro de esa carpeta)` : ''}.`; m.className = 'lib-msg good'; }
+        } catch (err) {
+          const m = card.querySelector('.proj-sug-msg');
+          m.textContent = err.message;
+          m.className = 'proj-sug-msg lib-msg bad';
+        }
+      });
       card.querySelector('.proj-sug-skip').addEventListener('click', () => {
         const d = dismissed.get();
         d.add(sugKey(s));
@@ -748,12 +849,12 @@
   // Pestañas de la página del proyecto: Compartir si hay equipo; Miembros
   // (administrador) y Reportes si el proyecto se comparte; Carpetas siempre, al final.
   // Orden de preferencia: la primera disponible se abre al entrar.
-  const PTABS = ['share', 'members', 'reports', 'folders'];
+  const PTABS = ['share', 'members', 'items', 'reports', 'folders'];
   state.ptab = 'share';
   function applyPTab() {
     const inTeam = !!(state.team && state.current);
     const info = state.teamInfo;
-    const avail = { folders: true, share: inTeam, members: !!(info && info.shared && info.admin), reports: !!(info && info.shared) };
+    const avail = { folders: true, share: inTeam, members: !!(info && info.shared && info.admin), items: !!(info && info.shared), reports: !!(info && info.shared) };
     // Mientras se consulta el equipo se conserva la pestaña elegida.
     const pending = inTeam && !info;
     if (!avail[state.ptab] && !pending) state.ptab = PTABS.find((k) => avail[k]);
@@ -771,6 +872,75 @@
     const box = $('#tag-team');
     box.classList.toggle('ptab-hidden', state.ptab === 'folders');
     box.querySelectorAll('[data-ppanel]').forEach((el) => { el.hidden = el.dataset.ppanel !== state.ptab; });
+    const items = $('#tag-items');
+    items.hidden = state.ptab !== 'items';
+    if (state.ptab === 'items' && info && info.shared && items.dataset.project !== String(info.projectId)) renderItems(info.projectId);
+  }
+
+  // --- Tus skills y agentes de este proyecto ---------------------------------------
+  // Se guardan en este PC, se sincronizan con tus otros PCs (botón Sincronizar) y se
+  // instalan dentro de los repos del proyecto para Claude Code.
+  const ITEM_STATUS = { synced: ['ok', 'sincronizado'], edited: ['pending', 'cambiado aquí: se sube al sincronizar'], new: ['pending', 'nuevo: se sube al sincronizar'], conflict: ['conflict', 'conflicto con otro de tus PCs'] };
+  const ITEM_TEMPLATE = {
+    skills: (n) => `---\nname: ${n}\ndescription: Cuándo usarla en este proyecto (una o dos frases).\n---\n\n# ${n}\n\nInstrucciones para el agente.\n`,
+    agents: (n) => `---\nname: ${n}\ndescription: Qué hace este agente y cuándo delegarle trabajo.\n---\n\nEres un agente que…\n`,
+  };
+
+  async function renderItems(pid, note = '') {
+    const box = $('#tag-items');
+    box.dataset.project = String(pid);
+    let rows = [];
+    try { rows = await api('GET', `/api/my-items?project=${pid}`); } catch (e) { box.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; return; }
+    const sel = state.itemSel && rows.find((r) => r.kind === state.itemSel.kind && r.name === state.itemSel.name);
+    box.innerHTML = `<div class="team-card">
+        <h3>Tus skills y agentes de este proyecto</h3>
+        <p class="lib-hint">Solo para este proyecto: se instalan dentro de sus repos para Claude Code (sin aparecer como cambios en git) y se sincronizan con tus otros PCs con el botón Sincronizar.</p>
+        <div class="items-list">${rows.length ? rows.map((r) => `<button type="button" class="items-row ${sel && sel.kind === r.kind && sel.name === r.name ? 'on' : ''}" data-kind="${r.kind}" data-name="${esc(r.name)}">
+            <span class="lib-dot ${ITEM_STATUS[r.status][0]}" title="${esc(ITEM_STATUS[r.status][1])}"></span>
+            <b>${esc(r.name)}</b> <span class="lib-tag">${r.kind === 'skills' ? 'Skill' : 'Agente'}</span>
+            <span class="proj-muted">${esc(r.description || '')}</span></button>`).join('') : '<p class="lib-hint">Todavía no tienes ninguno en este proyecto.</p>'}</div>
+        <div class="team-row"><select id="it-kind"><option value="skills">Skill</option><option value="agents">Agente</option></select>
+          <input type="text" id="it-new" placeholder="nombre-nuevo" spellcheck="false" maxlength="64"><button type="button" id="it-add">${ic('plus')} Crear</button></div>
+        ${sel ? `<div class="items-editor">
+          <div class="team-row"><b>${esc(sel.name)}</b> <span class="lib-tag">${sel.kind === 'skills' ? 'Skill' : 'Agente'}</span> <span class="lib-chip ${ITEM_STATUS[sel.status][0]}">${esc(ITEM_STATUS[sel.status][1])}</span></div>
+          ${sel.status === 'conflict' ? '<div class="team-row"><span class="lib-msg bad">Lo cambiaste aquí y en otro PC.</span><button type="button" class="it-resolve" data-choice="theirs">Usar la del otro PC</button><button type="button" class="it-resolve" data-choice="mine">Quedarme con esta</button></div>' : ''}
+          <textarea id="it-content" spellcheck="false" rows="16">${esc(sel.content)}</textarea>
+          <div class="team-row"><button type="button" class="primary" id="it-save">Guardar</button><button type="button" class="danger" id="it-del">Eliminar</button></div>
+        </div>` : ''}
+        <p class="lib-msg ${note ? 'good' : ''}" id="it-msg">${esc(note)}</p>
+      </div>`;
+    const say = (t, tone) => { const m = $('#it-msg'); m.textContent = t; m.className = `lib-msg ${tone}`; };
+    box.querySelectorAll('.items-row').forEach((b) => b.addEventListener('click', () => { state.itemSel = { kind: b.dataset.kind, name: b.dataset.name }; renderItems(pid); }));
+    $('#it-add').addEventListener('click', async () => {
+      const kind = $('#it-kind').value;
+      const name = $('#it-new').value.trim();
+      try {
+        if (rows.some((r) => r.kind === kind && r.name === name)) throw new Error('Ya tienes uno con ese nombre');
+        await api('PUT', `/api/my-items?project=${pid}`, { kind, name, content: ITEM_TEMPLATE[kind](name) });
+        state.itemSel = { kind, name };
+        renderItems(pid, 'Creado e instalado en los repos de este proyecto. Edítalo y guarda.');
+      } catch (e) { say(e.message, 'bad'); }
+    });
+    $('#it-save')?.addEventListener('click', async () => {
+      try {
+        await api('PUT', `/api/my-items?project=${pid}`, { kind: sel.kind, name: sel.name, content: $('#it-content').value });
+        renderItems(pid, 'Guardado e instalado en los repos. Para tenerlo en tus otros PCs: Sincronizar.');
+      } catch (e) { say(e.message, 'bad'); }
+    });
+    $('#it-del')?.addEventListener('click', async (e) => {
+      if (e.target.dataset.armed !== '1') { e.target.dataset.armed = '1'; e.target.textContent = '¿Seguro? Clic otra vez'; return; }
+      try {
+        await api('DELETE', `/api/my-items?project=${pid}&kind=${sel.kind}&name=${encodeURIComponent(sel.name)}`);
+        state.itemSel = null;
+        renderItems(pid, 'Eliminado de este PC y de sus repos; al sincronizar se quita también en tus otros PCs.');
+      } catch (err) { say(err.message, 'bad'); }
+    });
+    box.querySelectorAll('.it-resolve').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        await api('POST', `/api/my-items?project=${pid}`, { kind: sel.kind, name: sel.name, resolve: b.dataset.choice });
+        renderItems(pid, b.dataset.choice === 'mine' ? 'Te quedas con esta: se sube al sincronizar.' : 'Ahora tienes la versión de tu otro PC.');
+      } catch (e) { say(e.message, 'bad'); }
+    }));
   }
   $('#tag-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-ptab]');
@@ -887,6 +1057,8 @@
         </div>
         <div id="tt-invite-out"></div>
         <p class="tt-msg lib-msg"></p>
+        <h4 class="tag-h">Skills y agentes de los miembros en este proyecto</h4>
+        <div id="tt-member-items"><p class="lib-hint">Cargando…</p></div>
       </div>` : ''}
       <div class="team-card" id="tt-reports-card" data-ppanel="reports">
         <h3>${isAdmin ? 'Reportes de actividad' : 'Lo que se reporta de ti'}</h3>
@@ -899,11 +1071,25 @@
         </div>
         <div id="tt-rep-list"><p class="lib-hint">Cargando…</p></div>
       </div>`;
-    state.teamInfo = { shared: true, admin: isAdmin, members: st.members || [], now: st.now };
+    state.teamInfo = { shared: true, admin: isAdmin, members: st.members || [], now: st.now, projectId: p.id };
+    $('#tag-items').dataset.project = '';
     applyPTab();
     if (note) teamMsg(box.querySelector(`.team-card[data-ppanel="${state.ptab}"]`) || box.querySelector('.team-card'), note, 'good');
     wireTeam(st);
     loadReports(st);
+  }
+
+  async function loadMemberItems(pid) {
+    const box = $('#tt-member-items');
+    if (!box) return;
+    try {
+      const rows = await teamApi('GET', `/user-items?project=${pid}`);
+      const byUser = new Map();
+      for (const r of rows) { if (!byUser.has(r.user)) byUser.set(r.user, []); byUser.get(r.user).push(r); }
+      box.innerHTML = byUser.size ? [...byUser].map(([u, items]) => `<details class="mi-user"><summary><b>${esc(u)}</b> <span class="proj-muted">${items.length} elemento(s)</span></summary>
+        ${items.map((it) => `<details class="mi-item"><summary>${esc(it.name)} <span class="lib-tag">${it.kind === 'skills' ? 'Skill' : 'Agente'}</span> <span class="proj-muted">v${it.version} · ${esc(new Date(`${it.updated_at.replace(' ', 'T')}Z`).toLocaleString())}</span></summary><pre>${esc(it.content)}</pre></details>`).join('')}
+      </details>`).join('') : '<p class="lib-hint">Ningún miembro tiene todavía skills o agentes propios en este proyecto.</p>';
+    } catch (e) { box.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; }
   }
 
   async function loadReports(st) {
@@ -984,6 +1170,7 @@
       await again(`${name} ahora es ${sel.selectedOptions[0].textContent}. Lo nota en su próxima sincronización.`);
     })));
     window.AgentsPresence.watch();
+    loadMemberItems(p.id);
     box.querySelectorAll('.tt-member-rm').forEach((b) => b.addEventListener('click', () => busyTeam(b, async () => {
       await teamApi('POST', '/project-member', { projectId: p.id, userId: Number(b.dataset.id), add: false });
       await again('Quitado del proyecto: en su próxima sincronización deja de recibirlo.');

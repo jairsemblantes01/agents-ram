@@ -107,7 +107,7 @@ test('reportes de actividad: diario, por sesión, desactivado; solo invitados; s
   let reps = await A.team.listReports({ project: p.id });
   assert.strictEqual(reps.length, 1);
   const r = reps[0];
-  assert.deepStrictEqual([r.user, r.project, r.period, r.key.length], ['Ana', 'miapp', 'day', 10]);
+  assert.deepStrictEqual([r.user, r.project, r.period, r.key.split('@')[0].length], ['Ana', 'miapp', 'day', 10]);
   assert.deepStrictEqual([r.data.sessions, r.data.prompts, r.data.answers], [1, 1, 1], 'lo de antes de unirse no cuenta');
   assert.deepStrictEqual(r.data.files, [{ path: 'backend/src/login.js', edits: 2 }, { path: 'backend/test/login.test.js', edits: 1 }]);
   assert.deepStrictEqual(r.data.commands, { total: 1, byKind: { npm: 1 } });
@@ -133,8 +133,8 @@ test('reportes de actividad: diario, por sesión, desactivado; solo invitados; s
   await B.team.sync(ana.opts);
   A = as(admin);
   const sessions = (await A.team.listReports({ project: p.id })).filter((x) => x.period === 'session');
-  assert.deepStrictEqual(sessions.map((x) => x.key).sort(), ['ana-s1', 'ana-s2']);
-  assert.deepStrictEqual(sessions.find((x) => x.key === 'ana-s1').data.commits.length, 1);
+  assert.deepStrictEqual(sessions.map((x) => x.key.split('@')[0]).sort(), ['ana-s1', 'ana-s2']);
+  assert.deepStrictEqual(sessions.find((x) => x.key.startsWith('ana-s1')).data.commits.length, 1);
 
   // Filtros por persona y lo que ve cada invitado.
   const st = await A.team.adminState();

@@ -519,12 +519,17 @@ team copy (with a backup) and is uploaded. Share a local named project (**Proyec
 repos become a team project. Choose who sees it, and invite people as editors or readers with a
 link.
 
-**Invited people.** The link shows the folder structure and the exact `git clone` commands to
-mirror the administrator's layout (for example `~/toc/miapp/backend` ← `toc/miapp.api`), and how
-to install and join in one step: `node bin/install.js --join "<link>" --name "Ana"`. Agents Code
-finds the clones (in that layout or anywhere it has seen them), turns each team project into a
-local named project so its repos share memory, and places teammates' facts and notes in the right
-repo, labelled with their author.
+**Invited people.** Many already have the repos cloned, in any folder and under any name. On
+joining (`node bin/install.js --join "<link>" --name "Ana"`), Agents Code first searches the PC for
+the team's repos by their GitHub remote. The folder that contains them becomes the project's folder
+on that PC, and it only asks to clone what is missing, inside that folder. If a project lives
+somewhere it did not look: `node bin/team.js locate "<project>" ~/path/to/project` (its repos are
+found inside, whatever their folder names), or **Equipo → Tus proyectos y carpetas → Cambiar
+carpeta**. `node bin/team.js discover` (or **Buscar en este PC**) searches again. The invitation
+page asks first ("do you already have these projects?"), including a note for AI agents to ask
+before cloning, and lists `git clone` commands only for what is missing. The administrator's folder
+is the one of their local project. Facts and notes of teammates land in the right repo, labelled
+with their author.
 
 **Teams, projects and who sees what.** Everyone invited belongs to the **General** team. The
 administrator can create specific teams (for example *Backend*) and invite people straight into
@@ -572,6 +577,25 @@ tell the hub at most once a minute, from a separate process so the session is no
 the agent's name and the team projects matching the working folder travel; work outside team
 projects is reported without a project name. The list refreshes every 30 seconds;
 `AGENTS_RAM_PRESENCE=0` turns the signal off on a PC.
+
+**Your user on several PCs.** In **Equipo → Usar tu usuario en otro PC**, create a one-use link (30
+minutes) and open it on the other PC (`node bin/install.js --login "<link>"` or `node bin/team.js
+login "<link>"`). That PC gets its own revocable key and receives your projects, finding your clones
+there, plus the team library, the facts and notes (including your own, marked as coming from
+another PC) and your project skills and agents. Each PC sends its own activity report. The
+administrator can create such a link for anyone from **Usuarios → Enlace para entrar** (valid 24
+hours), for example after a lost PC. Your other PCs are listed there and can lose access at any time.
+
+**Your skills and agents per project.** Each project page has a **Skills y agentes** tab for
+skills and agents that apply only to that project. They live on your PC, sync to your other PCs
+with **Sincronizar**, and are installed inside the project's repos for Claude Code
+(`.claude/skills/<name>`, `.claude/agents/<name>.md`), listed in `.git/info/exclude` so git does not
+show them. They are stored on the team hub; the administrator sees them in the project's
+**Miembros** tab.
+
+**Project and repo paths.** Each project's folder on this PC can be changed (**Cambiar carpeta**,
+`node bin/team.js locate`), and so can each repo's (**Cambiar ruta**, `node bin/team.js locate-repo
+"<project>" <repo> <folder>`). A manual path is kept even if its remote differs, with a warning.
 
 **Projects grow.** When the administrator clones another repo into the folder of a shared project,
 the next sync adds it to the team project as *required* (it can be switched to optional), and

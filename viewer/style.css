@@ -829,3 +829,37 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 @media (prefers-reduced-motion: reduce) { .sync-all.busy .ic { animation: none; } }
 .toast.good { border-color: color-mix(in srgb, var(--user_prompt) 45%, var(--border)); }
 .toast.good > .ic { color: var(--user_prompt); }
+.team-locate { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; margin: 4px 0; }
+.team-locate[hidden] { display: none; }
+.team-locate-input { flex: 1; min-width: 240px; background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 8px; font: 12.5px ui-monospace, monospace; }
+.team-guide-src { margin: 2px 0 4px; font-size: 12px; }
+/* Proyecto del equipo que aún no está en este PC */
+.team-missing details > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px dashed var(--border); }
+.team-missing details > summary::-webkit-details-marker { display: none; }
+.team-missing .lib-item-desc { grid-column: 2; color: var(--note); }
+.team-missing-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; font-size: 12.5px; }
+.team-missing-body input { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 8px; font: 12.5px ui-monospace, monospace; }
+.proj-sug.team { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+
+/* Panel de la campanita */
+.bell-panel { position: absolute; top: 48px; right: 56px; z-index: 40; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.45); padding: 12px 14px; font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+.bell-panel[hidden] { display: none; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bell-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.bell-panel li { padding: 6px 8px; border-radius: 6px; line-height: 1.4; }
+.bell-panel li.new { background: color-mix(in srgb, var(--note) 12%, transparent); border-left: 3px solid var(--note); }
+.bell-panel .proj-muted { display: block; font-size: 11.5px; }
+.tabs { position: relative; }
+/* Tus skills y agentes del proyecto */
+.tag-items[hidden] { display: none; }
+.items-list { display: flex; flex-direction: column; gap: 4px; }
+.items-row { display: flex; align-items: center; gap: 8px; text-align: left; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.items-row.on { border-color: var(--accent); }
+.items-row .proj-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.items-editor { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
+#it-content { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font: 12.5px/1.5 ui-monospace, monospace; resize: vertical; }
+#it-new, #it-kind { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 12.5px; }
+.mi-user, .mi-item { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 4px 0; font-size: 13px; }
+.mi-item pre { max-height: 320px; overflow: auto; background: var(--bg); padding: 10px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+.team-repo-edit { margin: 2px 0 6px 24px; }
+.bad-text { color: #ff6b6b; }

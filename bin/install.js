@@ -8,6 +8,7 @@
 //   node bin/install.js --uninstall        quita solo lo de Agents Code
 //   node bin/install.js --join <enlace> --name "Tu nombre"
 //                                          instala, se une al equipo y muestra qué carpetas y repos tener
+//   node bin/install.js --login <enlace>   instala y entra con tu usuario (otro PC tuyo)
 //   node bin/install.js --no-local-ai      instala con el modelo local (Ollama) apagado,
 //                                          para PCs que no pueden correrlo
 require('../lib/node-check').requireNode();
@@ -26,13 +27,14 @@ const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
 const DIRS = { claude: '.claude', codex: '.codex', cursor: '.cursor' };
 
 function parseArgs(argv) {
-  const args = { client: null, dryRun: false, uninstall: false, join: null, name: null, noLocalAi: false };
+  const args = { client: null, dryRun: false, uninstall: false, join: null, name: null, noLocalAi: false, login: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--client') args.client = argv[++i];
     else if (argv[i] === '--dry-run') args.dryRun = true;
     else if (argv[i] === '--uninstall') args.uninstall = true;
     else if (argv[i] === '--join') args.join = argv[++i];
     else if (argv[i] === '--name') args.name = argv[++i];
+    else if (argv[i] === '--login') args.login = argv[++i];
     else if (argv[i] === '--no-local-ai' || argv[i] === '--sin-ollama') args.noLocalAi = true;
     else throw new Error(`Opción desconocida: ${argv[i]}`);
   }
@@ -149,6 +151,20 @@ async function localAi(args) {
   console.log('    Si el PC va lento con el modelo grande: node bin/local-ai.js off hechos');
 }
 
+// Entrar con tu usuario (otro PC tuyo): como unirse, pero sin crear un usuario nuevo.
+async function loginTeam(args) {
+  if (!args.login || args.uninstall || args.dryRun) return;
+  const team = require('../lib/team');
+  console.log('\nEquipo');
+  const r = await team.login(args.login);
+  console.log(`  ✓ entraste como ${r.name} (${team.ROLE_LABEL[r.role]}) en «${team.status().hubName}»`);
+  for (const p of r.guide) {
+    console.log(`  📁 ${p.name} → ${p.folder}`);
+    for (const repo of p.repos) console.log(`     ${repo.root ? '✓' : repo.required ? '✗' : '○'} ${repo.path.padEnd(14)} ${repo.root ? `${repo.slug}  (${repo.root})` : `falta: ${repo.clone}`}`);
+    if (p.repos.some((x) => !x.root)) console.log(`     ¿Lo tienes en otra carpeta? node bin/team.js locate "${p.name}" <carpeta>`);
+  }
+}
+
 // Unirse al equipo al final: así lo recibido se reparte con todo ya instalado.
 async function joinTeam(args) {
   if (!args.join || args.uninstall || args.dryRun) return;
@@ -156,12 +172,16 @@ async function joinTeam(args) {
   console.log('\nEquipo');
   const r = await team.join(args.join, args.name);
   console.log(`  ✓ te uniste a «${team.status().hubName}» como ${team.ROLE_LABEL[r.role]}`);
-  console.log(`  Carpeta del equipo: ${r.workspace}`);
+  // Antes de clonar: lo que ya estaba en este PC se encontró solo (join busca por el remoto de GitHub).
   for (const p of r.guide) {
-    console.log(`  📁 ${p.name} → ${p.folder}`);
-    for (const repo of p.repos) console.log(`     ${repo.root ? '✓' : '✗'} ${repo.path}  ${repo.root ? repo.slug : repo.clone}`);
+    const f = (r.found || []).find((x) => x.id === p.id);
+    console.log(`  📁 ${p.name} → ${p.folder}${f && f.foundNow ? '  (ya lo tenías: se usa esta carpeta)' : ''}`);
+    for (const repo of p.repos) console.log(`     ${repo.root ? '✓' : repo.required ? '✗' : '○'} ${repo.path.padEnd(14)} ${repo.root ? `${repo.slug}  (${repo.root})` : `falta: ${repo.clone}`}`);
+    if (p.repos.some((x) => !x.root)) {
+      console.log(`     ¿Lo tienes en otra carpeta? No lo clones de nuevo: node bin/team.js locate "${p.name}" <carpeta>`);
+    }
   }
-  console.log('  Clona lo que falte y sincroniza cuando quieras: node bin/team.js sync (o el visor: Biblioteca → 👥 Equipo)');
+  console.log('  Clona solo lo que falte (dentro de la carpeta del proyecto) y sincroniza: node bin/team.js sync');
 }
 
 (async () => {
@@ -170,6 +190,7 @@ async function joinTeam(args) {
     run(args);
     await localAi(args);
     await joinTeam(args);
+    await loginTeam(args);
   } catch (err) {
     console.error(err.message);
     process.exit(1);

@@ -81,7 +81,21 @@
           <button id="team-join" type="button" class="primary">Unirme</button>
           <p class="team-msg lib-msg"></p>
         </div>
+        <div class="team-card">
+          <h3>Ya tengo usuario: entrar desde este PC</h3>
+          <p class="lib-hint">Crea el enlace en un PC donde ya entraste (Biblioteca → Equipo → Usar tu usuario en otro PC) o pídeselo al administrador. Recibirás tus proyectos, la biblioteca, los hechos y notas, y tus skills y agentes de cada proyecto.</p>
+          <label>Enlace de inicio de sesión<input id="team-login-link" type="url" placeholder="https://…/l/…" autocomplete="off" spellcheck="false"></label>
+          <label>Carpeta del equipo (opcional)<input id="team-login-dir" type="text" placeholder="~/nombre-del-equipo" spellcheck="false"></label>
+          <button id="team-login" type="button" class="primary">Entrar</button>
+          <p class="team-msg lib-msg"></p>
+        </div>
       </div>`;
+    $('#team-login').addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/login', { link: $('#team-login-link').value, workspace: $('#team-login-dir').value.trim() });
+      state.lastSync = r;
+      const found = (r.found || []).filter((x) => x.found.length).map((x) => `«${x.name}» en ${short(x.folder)}`);
+      await afterChange(`Entraste como ${r.name} (${ROLE[r.role]}).${found.length ? ` Encontré en este PC: ${found.join(', ')}.` : ''}`);
+    }));
     $('#team-connect').addEventListener('click', (e) => busy(e.target, async () => {
       const r = await api('POST', '/connect', { hub: $('#team-hub').value, token: $('#team-token').value });
       state.lastSync = r;
@@ -134,17 +148,28 @@
   function guideCard(guide, t) {
     if (!guide.length) return `<div class="team-card"><h3>Tus proyectos</h3><p class="lib-hint">${t.role === 'admin' ? 'Todavía no compartiste proyectos: hazlo abajo.' : 'El administrador todavía no te asignó proyectos.'}</p></div>`;
     const lastSync = Object.fromEntries((t.projects || []).map((p) => [p.id, p.lastSync]));
+    const SOURCE = { chosen: 'elegida por ti o encontrada en este PC', local: 'la de tu proyecto local', team: 'sugerida por el equipo' };
     return `<div class="team-card"><h3>Tus proyectos y carpetas</h3>
-      <p class="lib-hint">Así debe quedar tu disco para estar alineado con el equipo. Agents Code también reconoce los repos si ya los tienes clonados en otra parte. Abre un proyecto para ver todo lo que comparte.</p>
+      <p class="lib-hint"><b>¿Ya tienes los repos clonados?</b> No los vuelvas a clonar: <b>Buscar en este PC</b> los encuentra por su remoto de GitHub, o indica con <b>Cambiar carpeta</b> dónde está el proyecto entero. Solo hay que clonar lo que falte, dentro de esa carpeta.</p>
+      <div class="team-row"><button type="button" id="team-discover">${ic('folder-open')} Buscar en este PC</button><span class="team-msg lib-msg"></span></div>
       ${guide.map((p) => `<div class="team-guide">
-        <div class="team-row"><b>${ic('folder')} ${esc(p.name)}</b> <span class="proj-muted">${esc(short(p.folder))}</span> <span class="lib-chip ${p.repos.filter((x) => x.required && !x.root).length ? 'pending' : 'ok'}">${p.roots.length}/${p.repos.length} repos</span>
+        <div class="team-row"><b>${ic('folder')} ${esc(p.name)}</b> <span class="proj-muted" title="${esc(SOURCE[p.folderSource] || '')}">${esc(short(p.folder))}</span> <span class="lib-chip ${p.repos.filter((x) => x.required && !x.root).length ? 'pending' : 'ok'}">${p.roots.length}/${p.repos.length} repos</span>
           <span class="proj-muted">sincronizado: ${esc(when(lastSync[p.id]))}</span>
           <span class="team-spacer"></span>
+          <button type="button" class="team-locate-toggle" data-id="${p.id}">Cambiar carpeta</button>
           <button type="button" class="team-open-project" data-id="${p.id}">Ver proyecto</button>
           <button type="button" class="team-sync-project" data-id="${p.id}" title="Sube y baja solo los hechos, notas y documentos de este proyecto">${ic('refresh-cw')} Sincronizar</button></div>
+        <div class="team-locate" data-id="${p.id}" hidden>
+          <span class="proj-muted">Carpeta que contiene el proyecto entero (sus repos se buscan dentro, se llamen como se llamen):</span>
+          <div class="team-row"><input type="text" class="team-locate-input" value="${esc(short(p.folder))}" spellcheck="false" aria-label="Carpeta del proyecto ${esc(p.name)}">
+          <button type="button" class="primary team-locate-go" data-name="${esc(p.name)}">Usar esta carpeta</button>
+          ${p.folderSource === 'chosen' ? `<button type="button" class="team-locate-reset" data-name="${esc(p.name)}">Volver a la sugerida</button>` : ''}</div>
+        </div>
+        <p class="proj-muted team-guide-src">Carpeta ${esc(SOURCE[p.folderSource] || '')}.${p.repos.some((x) => !x.root) ? ' Si ya tienes lo que falta en otra parte, no lo clones: cambia la carpeta o búscalo en este PC.' : ''}</p>
         ${p.repos.map((r, i) => `<div class="team-guide-repo">
           <span>${r.root ? ic('check', 'ok') : r.required ? ic('x', 'bad') : ic('circle')} <code>${esc(r.path)}</code> <span class="proj-muted">${esc(r.slug)}</span> <span class="lib-tag ${r.required && !r.root ? 'bad' : ''}">${r.required ? 'requerido' : 'opcional'}</span></span>
-          ${r.root ? `<span class="proj-muted">${esc(short(r.root))}</span>` : copyable(`clone-${p.id}-${i}`, r.clone)}
+          ${r.root ? `<span class="proj-muted">${esc(short(r.root))}${r.manual ? ' · ruta elegida a mano' : ''}${r.manualMismatch ? ' · <b class="bad-text">su remoto no es este repo</b>' : ''}</span>` : copyable(`clone-${p.id}-${i}`, r.clone)}
+          <button type="button" class="proj-link team-repo-path" data-name="${esc(p.name)}" data-path="${esc(r.path)}" data-cur="${esc(short(r.root || r.expected))}" data-manual="${r.manual ? 1 : ''}">Cambiar ruta</button>
         </div>`).join('')}
         ${(p.folders || []).map((f) => `<div class="team-guide-repo">
           <span>${ic('folder-open')} <code>${esc(f.path)}</code> <span class="proj-muted">carpeta compartida · ${f.files} archivo(s), ${fmtSize(f.size)}</span></span>
@@ -172,6 +197,58 @@
       try { await navigator.clipboard.writeText(input.value); b.textContent = '¡Copiado!'; } catch { input.select(); }
     }));
     box.querySelectorAll('.team-open-project').forEach((b) => b.addEventListener('click', () => openProject(Number(b.dataset.id))));
+    // ¿Ya tienes el proyecto? Buscar en el PC o indicar su carpeta.
+    $('#team-discover')?.addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/discover', {});
+      const found = r.filter((x) => x.found.length);
+      await afterChange(found.length
+        ? `Encontrado en este PC: ${found.map((x) => `«${x.name}» en ${short(x.folder)} (${x.found.length} repo(s)${x.missing.length ? `, faltan ${x.missing.length}` : ''})`).join(' · ')}`
+        : 'No encontré en este PC repos de tus proyectos. Si están en otra carpeta, usa «Cambiar carpeta».');
+    }));
+    box.querySelectorAll('.team-locate-toggle').forEach((b) => b.addEventListener('click', () => {
+      const el = box.querySelector(`.team-locate[data-id="${b.dataset.id}"]`);
+      el.hidden = !el.hidden;
+      if (!el.hidden) el.querySelector('input').focus();
+    }));
+    const locate = (btn, folder) => busy(btn, async () => {
+      const r = await api('POST', '/locate', { project: btn.dataset.name, folder });
+      await afterChange(`«${r.name}» → ${short(r.folder)}: ${r.found.length} repo(s) encontrados${r.missing.length ? `, faltan ${r.missing.map((x) => x.path).join(', ')} (clónalos dentro de esa carpeta)` : '; no hay que clonar nada'}.`);
+    });
+    box.querySelectorAll('.team-locate-go').forEach((b) => b.addEventListener('click', () => {
+      const v = b.closest('.team-locate').querySelector('input').value.trim();
+      locate(b, v); // el PC expande ~ a tu carpeta personal
+    }));
+    box.querySelectorAll('.team-locate-reset').forEach((b) => b.addEventListener('click', () => locate(b, null)));
+    // Ruta de un repo concreto, elegida a mano.
+    box.querySelectorAll('.team-repo-path').forEach((b) => b.addEventListener('click', () => {
+      const row = b.closest('.team-guide-repo');
+      if (row.querySelector('.team-repo-edit')) return;
+      const ed = document.createElement('div');
+      ed.className = 'team-row team-repo-edit';
+      ed.innerHTML = `<input type="text" class="team-locate-input" value="${esc(b.dataset.cur)}" spellcheck="false" aria-label="Ruta del repo ${esc(b.dataset.path)}">
+        <button type="button" class="primary">Usar esta ruta</button>${b.dataset.manual ? '<button type="button" class="rp-auto">Buscarlo solo</button>' : ''}`;
+      row.after(ed);
+      const go = (folder) => busy(ed.querySelector('button'), async () => {
+        const r = await api('POST', '/locate-repo', { project: b.dataset.name, path: b.dataset.path, folder });
+        await afterChange(r.root ? `${r.path} de «${r.project}» → ${short(r.root)}${r.mismatch ? ' (ojo: el remoto de esa carpeta no es este repo)' : ''}.` : `${r.path} de «${r.project}» se vuelve a buscar solo.`);
+      });
+      ed.querySelector('.primary').addEventListener('click', () => go(ed.querySelector('input').value.trim()));
+      ed.querySelector('.rp-auto')?.addEventListener('click', () => go(null));
+      ed.querySelector('input').focus();
+    }));
+    // Usar tu usuario en otro PC
+    $('#team-login-make')?.addEventListener('click', (e) => busy(e.target, async () => {
+      const r = await api('POST', '/login-link', {});
+      $('#team-login-out').innerHTML = `<p class="lib-hint">Ábrelo en el otro PC (sirve una vez, caduca ${esc(new Date(`${r.expires_at.replace(' ', 'T')}Z`).toLocaleString())}). No lo compartas: da acceso a tu usuario.</p>${copyable('login-link', r.url)}${copyable('login-cmd', `node bin/team.js login "${r.url}"`)}`;
+      $('#team-login-out').querySelectorAll('[data-copy]').forEach((c) => c.addEventListener('click', async () => {
+        const input = document.getElementById(c.dataset.copy);
+        try { await navigator.clipboard.writeText(input.value); c.textContent = '¡Copiado!'; } catch { input.select(); }
+      }));
+    }));
+    box.querySelectorAll('.team-device-rm').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      await api('DELETE', `/devices/${b.dataset.id}`);
+      await afterChange('Ese PC ya no puede entrar con tu usuario.');
+    })));
     box.querySelectorAll('.team-sync-project').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
       const r = await api('POST', `/projects/${b.dataset.id}/sync`, {});
       await afterChange(`«${r.projects[0] ? r.projects[0].name : 'Proyecto'}» sincronizado. ${syncResult(r)}`);
@@ -273,8 +350,8 @@
           <td>${u.revoked ? '<span class="lib-chip conflict">revocado</span>' : `<select class="team-user-role" data-id="${u.id}" ${u.id === a.userId ? 'disabled' : ''}>${Object.entries(ROLE).filter(([k]) => k !== 'admin' || u.role === 'admin').map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</td>
           <td class="proj-muted">General${(u.groups || []).map((g) => `, ${esc((a.groups.find((x) => x.id === g) || {}).name || '')}`).join('')}</td>
           <td data-presence-user="${u.id}">${window.AgentsPresence.html(u.presence, a.now)}</td>
-          <td class="proj-muted">visto ${esc(when(u.last_seen))}</td>
-          <td>${!u.revoked && u.id !== a.userId ? `<button type="button" class="danger team-revoke-user" data-id="${u.id}">Quitar acceso</button>` : ''}</td>
+          <td class="proj-muted">visto ${esc(when(u.last_seen))}${(u.devices || []).length ? ` · ${u.devices.length + 1} PCs` : ''}</td>
+          <td>${!u.revoked && u.id !== a.userId ? `<button type="button" class="team-user-login" data-id="${u.id}" data-name="${esc(u.name)}" title="Para que entre desde otro PC (p. ej. si perdió el suyo). Dura 24 horas y sirve una vez.">Enlace para entrar</button> <button type="button" class="danger team-revoke-user" data-id="${u.id}">Quitar acceso</button>` : ''}</td>
         </tr>`).join('')}</tbody></table>
         <p class="team-msg lib-msg"></p>
       </div>
@@ -306,6 +383,17 @@
   }
 
   function wireAdmin(a) {
+    box.querySelectorAll('.team-user-login').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      const r = await api('POST', '/login-link', { userId: Number(b.dataset.id) });
+      const row = b.closest('tr');
+      const out = document.createElement('tr');
+      out.innerHTML = `<td colspan="6"><p class="lib-hint">Enlace para que <b>${esc(r.user)}</b> entre desde otro PC (sirve una vez, caduca ${esc(new Date(`${r.expires_at.replace(' ', 'T')}Z`).toLocaleString())}). Envíaselo por un canal privado.</p>${copyable(`ulogin-${b.dataset.id}`, r.url)}</td>`;
+      row.after(out);
+      out.querySelectorAll('[data-copy]').forEach((c) => c.addEventListener('click', async () => {
+        const input = document.getElementById(c.dataset.copy);
+        try { await navigator.clipboard.writeText(input.value); c.textContent = '¡Copiado!'; } catch { input.select(); }
+      }));
+    })));
     window.AgentsPresence.watch();
     ['#rep-project', '#rep-user', '#rep-days'].forEach((sel) => $(sel)?.addEventListener('change', loadTeamReports));
     loadTeamReports();
@@ -512,10 +600,11 @@
     const t = await api('GET');
     state.armed = null;
     if (!t.connected) { state.view = null; renderDisconnected(); return; }
-    const [guide, admin, tags] = await Promise.all([
+    const [guide, admin, tags, devices] = await Promise.all([
       api('GET', '/guide'),
       t.role === 'admin' ? api('GET', '/admin').catch((e) => ({ error: e.message })) : null,
       t.role === 'admin' && !(state.view && state.view.project) ? fetch('/api/tags').then((r) => r.json()).then((d) => d.tags) : [],
+      api('GET', '/devices').catch(() => []),
     ]);
     const a = admin && !admin.error ? admin : null;
     if (state.view && state.view.project) {
@@ -537,6 +626,14 @@
       ${recovery}
       ${syncCard(t)}
       ${guideCard(guide, t)}
+      <div class="team-card">
+        <h3>Usar tu usuario en otro PC</h3>
+        <p class="lib-hint">Crea un enlace de un solo uso (dura 30 minutos) y ábrelo en el otro PC: recibirá tus proyectos, la biblioteca del equipo, los hechos y notas, y tus skills y agentes de cada proyecto.</p>
+        <div class="team-row"><button type="button" id="team-login-make">Crear enlace de inicio de sesión</button></div>
+        <div id="team-login-out"></div>
+        ${devices.length ? `<p class="lib-hint">Otros PCs que entran con tu usuario:</p>${devices.map((d) => `<div class="team-row"><span>${ic('hard-drive')} <b>${esc(d.label)}</b> <span class="proj-muted">desde ${esc(when(d.created_at))}${d.last_used ? ` · usado ${esc(when(d.last_used))}` : ''}</span></span><span class="team-spacer"></span><button type="button" class="danger team-device-rm" data-id="${d.id}">Quitarle el acceso</button></div>`).join('')}` : ''}
+        <p class="team-msg lib-msg"></p>
+      </div>
       ${admin && admin.error ? `<p class="lib-msg bad">No se pudo cargar la administración: ${esc(admin.error)}</p>` : ''}
       ${a ? adminCards({ ...a, userId: t.userId, lastSeenEvent: t.lastSeenEvent }, tags) : ''}
       <button id="team-leave" type="button" class="danger team-leave" data-warning="${t.role === 'admin'

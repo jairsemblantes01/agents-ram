@@ -166,6 +166,8 @@ async function handleTeam(req, res, url) {
       const [st, ev] = await Promise.all([team.adminState(), team.events()]);
       return ok({ ...st, events: ev.events, unseen: ev.unseen, folderSources: team.folderSources() });
     }
+    if (what === 'devices') return ok(await team.listDevices());
+    if (what === 'user-items') return ok(await team.hubCall('GET', `/api/admin/user-items?${new URLSearchParams(Object.fromEntries(['user', 'project'].map((k) => [k, url.searchParams.get(k)]).filter(([, v]) => v)))}`));
     if (what === 'events') return ok(await team.events({ unseenOnly: url.searchParams.get('unseen') === '1' }));
     if (what === 'folder-candidates') return ok(team.folderCandidates(url.searchParams.get('project') || ''));
     if (what === 'project-status') return ok(await team.projectStatus(url.searchParams.get('tag') || ''));
@@ -178,6 +180,14 @@ async function handleTeam(req, res, url) {
   if (what === 'join') return ok(await team.join(body.link, body.name, { workspace: body.workspace || undefined }));
   if (what === 'restore') return ok(await team.restore(body.hub, body.code));
   if (what === 'sync') return ok(await team.sync());
+  // ¿Ya tienes el proyecto? Buscar sus repos en el PC, o indicar su carpeta.
+  if (what === 'discover') return ok(team.discover());
+  if (what === 'locate-repo') return ok(team.locateRepo(body.project, body.path, body.folder || null));
+  // Varios PCs con el mismo usuario.
+  if (what === 'login') return ok(await team.login(body.link, { workspace: body.workspace || undefined }));
+  if (what === 'login-link') return ok(await team.createLoginLink(body.userId || null));
+  if (what === 'devices' && m === 'DELETE' && id) return ok(await team.revokeDevice(id));
+  if (what === 'locate') return ok(team.locate(body.project, body.folder || null));
   if (what === 'resolve') return ok(team.resolveConflict(body.kind, body.name, body.choice));
   if (what === 'leave') return ok(team.leave());
   if (what === 'seen') return ok(team.markEventsSeen(body.id) || { ok: true });
@@ -333,6 +343,24 @@ const server = http.createServer(async (req, res) => {
       } else if (req.method !== 'GET') return sendJson(res, 405, { error: 'Método no permitido' });
       const st = ai.settings();
       return sendJson(res, 200, { ...st, labels: ai.LABELS, detected: await ai.detect() });
+    }
+
+    if (url.pathname === '/api/my-items') {
+      // Tus skills y agentes de un proyecto del equipo (lib/project-items.js).
+      const pi = require('../lib/project-items');
+      const pid = Number(url.searchParams.get('project'));
+      if (!pid) return sendJson(res, 400, { error: 'Falta el proyecto' });
+      if (req.method !== 'GET') {
+        if (!writeAllowed(req)) return sendJson(res, 403, { error: 'Solo el visor local puede cambiarlos' });
+        const body = req.method === 'DELETE' ? {} : await readJsonBody(req);
+        if (req.method === 'PUT') pi.write(pid, body.kind, body.name, body.content);
+        else if (req.method === 'DELETE') pi.remove(pid, url.searchParams.get('kind'), url.searchParams.get('name'));
+        else if (req.method === 'POST' && body.resolve) { const st = team.readState(); pi.resolve(st, pid, body.kind, body.name, body.resolve); team.writeState(st); }
+        // Se instalan en los repos del proyecto al momento; se sincronizan con el botón Sincronizar.
+        try { pi.install(team.guide().filter((p) => p.id === pid)); } catch { /* sin repos aquí todavía */ }
+      }
+      const st = team.readState();
+      return sendJson(res, 200, pi.list(pid).map((it) => ({ ...it, status: pi.statusOf(st, it) })));
     }
 
     if (url.pathname === '/api/sync-all' && req.method === 'POST') {

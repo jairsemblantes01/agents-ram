@@ -7,7 +7,7 @@
 
   function item(r, { showUser = true, showProject = true } = {}) {
     const d = r.data || {};
-    const when = r.period === 'day' ? day(r.key) : `Sesión · ${fmt(r.started_at)} → ${new Date(r.ended_at).toLocaleTimeString([], { timeStyle: 'short' })}`;
+    const when = r.period === 'day' ? day(String(r.key).split('@')[0]) : `Sesión · ${fmt(r.started_at)} → ${new Date(r.ended_at).toLocaleTimeString([], { timeStyle: 'short' })}`;
     const ins = (d.commits || []).reduce((n, c) => n + c.insertions, 0);
     const del = (d.commits || []).reduce((n, c) => n + c.deletions, 0);
     const chips = [
@@ -18,7 +18,7 @@
     ];
     return `<details class="rep">
       <summary>
-        <span class="rep-who">${showUser ? `<b>${esc(r.user)}</b> · ` : ''}${showProject ? `${ic('folder')} ${esc(r.project)} · ` : ''}${esc(when)}</span>
+        <span class="rep-who">${showUser ? `<b>${esc(r.user)}</b> · ` : ''}${showProject ? `${ic('folder')} ${esc(r.project)} · ` : ''}${esc(when)}${d.pc ? ` <span class="proj-muted">· PC ${esc(d.pc)}</span>` : ''}</span>
         <span class="rep-chips">${chips.map((c) => `<span class="lib-chip">${esc(c)}</span>`).join('')}${(d.clients || []).map((c) => `<span class="lib-tag">${esc(CLIENT[c] || c)}</span>`).join('')}</span>
       </summary>
       <div class="rep-body">
