@@ -152,7 +152,7 @@ def do_doctor():
 # --- Equipo: sincronizar a mano y avisos para el administrador -------------------
 
 TEAM_FILE = os.path.join(DATA_DIR, 'team.json')
-TEAM_CHECK_SECONDS = 5 * 60
+TEAM_CHECK_SECONDS = 5 * 60  # respaldo: lo normal es el aviso en tiempo real
 
 
 def team_connected():
@@ -172,11 +172,16 @@ def do_team_sync():
         detached(['xdg-open', path])
 
 
+TEAM_LOCK = threading.Lock()
+
+
 def check_team_events():
     """Novedades del equipo que el administrador no ha visto: una notificación."""
     if not team_connected():
         return
-    res = run_node('team.js', 'notify', '--json', '--quiet')
+    # Una consulta a la vez (tiempo real y consulta periódica pueden coincidir).
+    with TEAM_LOCK:
+        res = run_node('team.js', 'notify', '--json', '--quiet')
     if res.returncode != 0:
         return
     try:
@@ -190,6 +195,32 @@ def check_team_events():
     title = 'Novedad en tu equipo' if len(events) == 1 else f'{len(events)} novedades en tu equipo'
     if notify(title, '\n'.join(lines) + more, {'abrir': 'Abrir Agents RAM'}) == 'abrir':
         GLib.idle_add(lambda: ensure_viewer(then=open_window) and False)
+
+
+def listen_team_stream():
+    """Tiempo real: escucha /api/team/stream de la vista local (que recibe del hub
+    por Server-Sent Events) y avisa en cuanto llega una novedad del equipo."""
+    import time
+    import urllib.request
+    url = f'http://127.0.0.1:{PORT}/api/team/stream'
+    while True:
+        try:
+            if team_connected():
+                req = urllib.request.Request(url, headers={'Accept': 'text/event-stream'})
+                # La vista manda un ping cada 25 s: sin nada en 90 s, se reconecta.
+                with urllib.request.urlopen(req, timeout=90) as stream:
+                    kind = None
+                    for raw in stream:
+                        line = raw.decode('utf-8', 'replace').rstrip('\r\n')
+                        if line.startswith('event:'):
+                            kind = line[6:].strip()
+                        elif not line:
+                            if kind == 'team-event':
+                                threading.Thread(target=check_team_events, daemon=True).start()
+                            kind = None
+        except Exception:  # noqa: BLE001 — vista apagada o sin red: se reintenta
+            pass
+        time.sleep(10)
 
 
 def autostart_enabled():
@@ -567,10 +598,12 @@ def main():
     tray = Tray(conn)
     tray.register()
     GLib.timeout_add_seconds(5, lambda: tray.refresh() or True)
-    # Avisos del equipo: al poco de arrancar y luego cada 5 minutos, sin bloquear el icono.
+    # Avisos del equipo: en tiempo real (listen_team_stream) y, de respaldo, al poco
+    # de arrancar y luego cada 5 minutos, sin bloquear el icono.
     team_check = lambda: threading.Thread(target=check_team_events, daemon=True).start() or True  # noqa: E731
     GLib.timeout_add_seconds(20, lambda: team_check() and False)
     GLib.timeout_add_seconds(TEAM_CHECK_SECONDS, team_check)
+    threading.Thread(target=listen_team_stream, daemon=True).start()
     loop = GLib.MainLoop()
     try:
         gi.require_version('GLibUnix', '2.0')

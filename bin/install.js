@@ -40,19 +40,20 @@ function parseArgs(argv) {
 
 const home = os.homedir();
 const short = (f) => f.replace(home, '~');
-// Ruta absoluta de node: las apps de escritorio no suelen ver el PATH de nvm.
-// En Claude Code se respeta el `node` que ya hubiera registrado.
+// Ruta absoluta de node en todos los clientes: las apps de escritorio, y una
+// sesión abierta sin nvm cargado, no ven el PATH de nvm y usarían el node del
+// sistema, que puede ser viejo (pasó en un servidor con Node 18).
 const NODE = process.execPath;
 
 function installHooks(client, { dryRun, uninstall }) {
   const file = hooksFile(client, home);
   const config = readJsonFile(file);
-  const res = uninstall ? withoutHooks(config, client) : withHooks(config, client, client === 'claude' ? 'node' : NODE);
+  const res = uninstall ? withoutHooks(config, client) : withHooks(config, client, NODE);
   const events = uninstall ? res.removed : res.added;
   const replaced = uninstall ? [] : res.replaced;
   if (events.length === 0 && replaced.length === 0) return console.log(`  - hooks: ${uninstall ? 'no había' : 'ya estaban'} (${short(file)})`);
   writeFile(file, JSON.stringify(res.config, null, 2) + '\n', { dryRun });
-  if (replaced.length) console.log(`  ✓ hooks que apuntaban a otra carpeta quitados: ${replaced.join(', ')} (${short(file)})`);
+  if (replaced.length) console.log(`  ✓ hooks que apuntaban a otra carpeta u otro node reemplazados: ${replaced.join(', ')} (${short(file)})`);
   if (events.length) console.log(`  ✓ hooks ${uninstall ? 'quitados' : 'agregados'}: ${events.join(', ')} (${short(file)})`);
 }
 
@@ -76,16 +77,19 @@ function installCodexMcp({ dryRun, uninstall }) {
 function installClaudeMcp({ dryRun, uninstall }) {
   const claude = (...a) => spawnSync('claude', a, { encoding: 'utf-8' });
   const probe = claude('mcp', 'get', MCP_NAME);
-  if (probe.error) return console.log(`  ! MCP: no encontré el comando \`claude\`; regístralo con: claude mcp add --scope user ${MCP_NAME} -- node ${MCP_SERVER}`);
+  if (probe.error) return console.log(`  ! MCP: no encontré el comando \`claude\`; regístralo con: claude mcp add --scope user ${MCP_NAME} -- ${NODE} ${MCP_SERVER}`);
   const present = probe.status === 0;
-  if (present !== uninstall) return console.log(`  - MCP: ${uninstall ? 'no estaba' : 'ya estaba'} (claude mcp)`);
+  // Registrado con otro node (p. ej. `node` del PATH): se vuelve a registrar con este.
+  const otherNode = present && !uninstall && !String(probe.stdout).includes(NODE);
+  if (present !== uninstall && !otherNode) return console.log(`  - MCP: ${uninstall ? 'no estaba' : 'ya estaba'} (claude mcp)`);
   if (!dryRun) {
+    if (otherNode) claude('mcp', 'remove', MCP_NAME, '-s', 'user');
     const r = uninstall
       ? claude('mcp', 'remove', MCP_NAME, '-s', 'user')
-      : claude('mcp', 'add', '--scope', 'user', MCP_NAME, '--', 'node', MCP_SERVER);
+      : claude('mcp', 'add', '--scope', 'user', MCP_NAME, '--', NODE, MCP_SERVER);
     if (r.status !== 0) return console.log(`  ! MCP: claude mcp falló: ${(r.stderr || r.stdout).trim()}`);
   }
-  console.log(`  ✓ MCP ${uninstall ? 'quitado' : 'registrado'} (claude mcp, alcance user)`);
+  console.log(`  ✓ MCP ${uninstall ? 'quitado' : otherNode ? `registrado de nuevo con ${short(NODE)}` : 'registrado'} (claude mcp, alcance user)`);
 }
 
 // Skills y agentes de la biblioteca global (bin/library.js). Sin --client: todos.

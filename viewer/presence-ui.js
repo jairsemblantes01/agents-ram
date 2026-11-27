@@ -1,5 +1,6 @@
 // Presencia de los miembros: quién tiene ahora una sesión de agente abierta.
-// Cada elemento con data-presence-user se actualiza cada 30 s mientras esté en pantalla.
+// Cada elemento con data-presence-user cambia al momento cuando el hub empuja un
+// cambio (notify-ui.js → apply) y se recalcula cada minuto («hace X min»).
 (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const CLIENT = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode' };
@@ -25,6 +26,11 @@
     return '<span class="pres off"><i></i>Sin sesión hoy</span>';
   }
 
+  function isActive(list, now) {
+    const ref = now ? sqlTime(now) : Date.now();
+    return (list || []).some((x) => (ref - sqlTime(x.at)) / 60000 < ACTIVE_MIN);
+  }
+
   let timer = null;
   async function refresh() {
     const els = document.querySelectorAll('[data-presence-user]');
@@ -33,12 +39,26 @@
       const r = await fetch('/api/team/presence').then((x) => (x.ok ? x.json() : null));
       if (!r) return;
       els.forEach((el) => { el.innerHTML = html(r.users[el.dataset.presenceUser] || [], r.now); });
+      const dot = document.querySelector('#tag-tabs .ptab-dot');
+      if (dot) dot.hidden = ![...els].some((el) => isActive(r.users[el.dataset.presenceUser] || [], r.now));
     } catch { /* sin conexión con el hub: se deja lo último */ }
   }
 
   function watch() {
-    if (!timer) timer = setInterval(refresh, 30000);
+    if (!timer) timer = setInterval(refresh, 60000);
   }
 
-  window.AgentsPresence = { html, watch, refresh };
+  // Cambio empujado por el hub para una persona.
+  const latest = {};
+  function apply(userId, list, now) {
+    latest[userId] = { list, now };
+    document.querySelectorAll(`[data-presence-user="${Number(userId)}"]`).forEach((el) => { el.innerHTML = html(list, now); });
+    const dot = document.querySelector('#tag-tabs .ptab-dot');
+    if (dot) {
+      dot.hidden = ![...document.querySelectorAll('[data-presence-user]')]
+        .some((el) => { const x = latest[el.dataset.presenceUser]; return x && isActive(x.list, x.now); }) && dot.hidden;
+    }
+  }
+
+  window.AgentsPresence = { html, watch, refresh, isActive, apply };
 })();

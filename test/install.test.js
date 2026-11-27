@@ -21,13 +21,6 @@ test('withHooks (codex): agrega los 4 eventos con --client, conserva lo ajeno y 
   assert.deepStrictEqual(withHooks(config, 'codex', NODE).added, []);
 });
 
-test('withHooks (claude): un `node` del PATH ya registrado cuenta como instalado', () => {
-  const cmd = `node ${path.join(HOOKS_DIR, 'stop.js')}`;
-  const { added } = withHooks({ hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } }, 'claude', NODE);
-  assert.ok(!added.includes('Stop'));
-  assert.strictEqual(added.length, 3);
-});
-
 test('withHooks: un hook registrado para otro cliente no cuenta como el propio', () => {
   const cmd = hookCommand('codex', 'stop.js', NODE);
   const { added } = withHooks({ hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } }, 'claude', NODE);
@@ -91,4 +84,20 @@ test('withHooks: reemplaza las entradas de una copia del proyecto en otra carpet
 
   // Desinstalar también reconoce esas entradas como propias.
   assert.deepStrictEqual(withoutHooks(start, 'claude').config.hooks, { Stop: [{ hooks: [foreign] }] });
+});
+
+test('withHooks: los hooks registrados con `node` del PATH pasan a la ruta absoluta de este node', () => {
+  // Caso real: Claude Code abierto sin nvm usaba el Node 18 del sistema.
+  const bare = (f) => ({ hooks: [{ type: 'command', command: `node ${path.join(HOOKS_DIR, f)}` }] });
+  const start = { hooks: { Stop: [{ hooks: [foreign] }, bare('stop.js')], SessionStart: [bare('session-start.js')] } };
+  const { config, added, replaced } = withHooks(start, 'claude', NODE);
+  assert.deepStrictEqual(replaced.sort(), ['SessionStart', 'Stop']);
+  assert.strictEqual(added.length, 4);
+  assert.deepStrictEqual(config.hooks.Stop, [{ hooks: [foreign] }, { hooks: [{ type: 'command', command: `${NODE} ${path.join(HOOKS_DIR, 'stop.js')}` }] }]);
+  // Con el mismo node ya no cambia nada.
+  const again = withHooks(config, 'claude', NODE);
+  assert.deepStrictEqual([again.added, again.replaced], [[], []]);
+  // Una ruta con espacios va entre comillas.
+  const spaced = withHooks({}, 'claude', '/opt/mi node/bin/node').config.hooks.Stop[0].hooks[0].command;
+  assert.ok(spaced.startsWith('"/opt/mi node/bin/node" '));
 });

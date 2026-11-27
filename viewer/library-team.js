@@ -200,7 +200,10 @@
   }
 
   function adminCards(a, localTags) {
-    const unseen = a.events.filter((e) => e.id > (a.lastSeenEvent || 0));
+    // Lo que hiciste tú mismo no es novedad (igual que la campanita); que alguien se una, sí.
+    const myName = (a.users.find((u) => u.id === a.userId) || {}).name;
+    const isNew = (e) => e.id > (a.lastSeenEvent || 0) && (e.user !== myName || e.type === 'join');
+    const unseen = a.events.filter(isNew);
     const members = a.users.filter((u) => u.role !== 'admin' && !u.revoked);
     const projects = a.projects.map((p) => `<div class="team-project">
       <div class="team-row"><b>${ic('folder')} ${esc(p.name)}</b>
@@ -218,7 +221,7 @@
     return `
       <div class="team-card ${unseen.length ? 'highlight' : ''}">
         <h3>Novedades ${unseen.length ? `<span class="lib-chip pending">${unseen.length} sin ver</span>` : ''}</h3>
-        ${a.events.length ? `<ul class="team-events">${a.events.slice(0, 15).map((e) => `<li class="${e.id > (a.lastSeenEvent || 0) ? 'new' : ''}"><span class="proj-muted">${esc(when(e.at))}</span> ${esc(e.summary)}</li>`).join('')}</ul>` : '<p class="lib-hint">Nada todavía.</p>'}
+        ${a.events.length ? `<ul class="team-events">${a.events.slice(0, 15).map((e) => `<li class="${isNew(e) ? 'new' : ''}"><span class="proj-muted">${esc(when(e.at))}</span> ${esc(e.summary)}</li>`).join('')}</ul>` : '<p class="lib-hint">Nada todavía.</p>'}
         ${unseen.length ? `<button type="button" id="team-seen" data-id="${a.events[0].id}">Marcar como vistas</button>` : ''}
       </div>
       <div class="team-card">
@@ -306,7 +309,7 @@
     window.AgentsPresence.watch();
     ['#rep-project', '#rep-user', '#rep-days'].forEach((sel) => $(sel)?.addEventListener('change', loadTeamReports));
     loadTeamReports();
-    $('#team-seen')?.addEventListener('click', (e) => busy(e.target, async () => { await api('POST', '/seen', { id: Number(e.target.dataset.id) }); await render(); }));
+    $('#team-seen')?.addEventListener('click', (e) => busy(e.target, async () => { await api('POST', '/seen', { id: Number(e.target.dataset.id) }); document.dispatchEvent(new Event('agents-ram:events-seen')); await render(); }));
     $('#team-share').addEventListener('click', (e) => busy(e.target, async () => {
       const p = await api('POST', '/share-tag', { tag: $('#team-share-tag').value });
       await openProject(p.id, `Proyecto «${p.name}» compartido con ${p.repos.length} repo(s). Elige abajo quién lo ve.`);

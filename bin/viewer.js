@@ -11,6 +11,20 @@ const { buildGraph } = require('../lib/graph');
 const { env } = require('../lib/paths');
 const library = require('../lib/library');
 const team = require('../lib/team');
+const { Relay } = require('../lib/team-stream');
+
+// Tiempo real: la ventana y el icono de la barra escuchan /api/team/stream; la
+// vista mantiene una sola conexión con el hub mientras alguien escuche.
+const relay = new Relay(() => team.readConfig());
+function teamStream(req, res) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.write(`retry: 3000\nevent: status\ndata: ${JSON.stringify({ status: relay.status })}\n\n`);
+  const onMsg = ({ type, data }) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  relay.on('msg', onMsg);
+  relay.add();
+  req.on('close', () => { clearInterval(ping); relay.off('msg', onMsg); relay.remove(); });
+}
 const vault = require('../lib/vault');
 const docs = require('../lib/docs');
 
@@ -303,6 +317,7 @@ const server = http.createServer(async (req, res) => {
       return await handleVault(req, res, url);
     }
 
+    if (url.pathname === '/api/team/stream' && req.method === 'GET') return teamStream(req, res);
     if (url.pathname === '/api/team' || url.pathname.startsWith('/api/team/')) {
       return await handleTeam(req, res, url);
     }

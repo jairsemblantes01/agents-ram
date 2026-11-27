@@ -743,11 +743,49 @@
     return api(method, `/api/team${path}`, body);
   }
 
+  // Pestañas de la página del proyecto: Compartir si hay equipo; Miembros
+  // (administrador) y Reportes si el proyecto se comparte; Carpetas siempre, al final.
+  // Orden de preferencia: la primera disponible se abre al entrar.
+  const PTABS = ['share', 'members', 'reports', 'folders'];
+  state.ptab = 'share';
+  function applyPTab() {
+    const inTeam = !!(state.team && state.current);
+    const info = state.teamInfo;
+    const avail = { folders: true, share: inTeam, members: !!(info && info.shared && info.admin), reports: !!(info && info.shared) };
+    // Mientras se consulta el equipo se conserva la pestaña elegida.
+    const pending = inTeam && !info;
+    if (!avail[state.ptab] && !pending) state.ptab = PTABS.find((k) => avail[k]);
+    const bar = $('#tag-tabs');
+    bar.hidden = !inTeam;
+    bar.querySelectorAll('[data-ptab]').forEach((b) => {
+      const k = b.dataset.ptab;
+      b.hidden = !avail[k] && !(pending && k === state.ptab);
+      b.classList.toggle('on', k === state.ptab);
+      b.setAttribute('aria-selected', String(k === state.ptab));
+    });
+    const dot = bar.querySelector('.ptab-dot');
+    dot.hidden = !(info && info.members && info.members.some((m) => window.AgentsPresence.isActive(m.presence, info.now)));
+    $('#tag-editor .ppanel[data-ppanel="folders"]').hidden = state.ptab !== 'folders';
+    const box = $('#tag-team');
+    box.classList.toggle('ptab-hidden', state.ptab === 'folders');
+    box.querySelectorAll('[data-ppanel]').forEach((el) => { el.hidden = el.dataset.ppanel !== state.ptab; });
+  }
+  $('#tag-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ptab]');
+    if (!b) return;
+    state.ptab = b.dataset.ptab;
+    applyPTab();
+  });
+
   async function renderTeam(note) {
     const box = $('#tag-team');
-    box.hidden = !(state.team && state.current);
-    if (box.hidden) return;
+    state.teamInfo = null;
+    const inTeam = !!(state.team && state.current);
+    box.hidden = !inTeam;
+    applyPTab();
+    if (!inTeam) return;
     box.innerHTML = '<p class="lib-hint">Consultando el equipo…</p>';
+    applyPTab();
     let st;
     try { st = await teamApi('GET', `/project-status?tag=${encodeURIComponent(state.current)}`); } catch (e) {
       box.innerHTML = `<h4 class="tag-h">En el equipo</h4><p class="lib-msg bad">${esc(e.message)}</p>`;
@@ -756,10 +794,12 @@
     if (st.tag !== state.current && st.tag.toLowerCase() !== String(state.current).toLowerCase()) return; // se cambió de proyecto
     const isAdmin = st.role === 'admin';
     if (!st.shared) {
-      box.innerHTML = `<h4 class="tag-h">En el equipo «${esc(st.hubName)}»</h4>
-        <div class="team-card"><p><b>Este proyecto no se comparte con el equipo.</b> Todo lo suyo (repos, carpetas, hechos y notas) está solo en este PC.</p>
+      box.innerHTML = `<h4 class="tag-h" data-ppanel="share">En el equipo «${esc(st.hubName)}»</h4>
+        <div class="team-card" data-ppanel="share"><p><b>Este proyecto no se comparte con el equipo.</b> Todo lo suyo (repos, carpetas, hechos y notas) está solo en este PC.</p>
         ${isAdmin ? '<div class="team-row"><button type="button" class="primary" id="tt-share">Compartir con el equipo</button></div>' : '<p class="lib-hint">Solo el administrador puede compartir proyectos.</p>'}
         <p class="tt-msg lib-msg"></p></div>`;
+      state.teamInfo = { shared: false, admin: isAdmin };
+      applyPTab();
       $('#tt-share')?.addEventListener('click', (e) => busyTeam(e.target, async () => {
         await teamApi('POST', '/share-tag', { tag: state.current });
         await refresh();
@@ -784,15 +824,15 @@
     const members = isAdmin ? st.members : [];
     const seeing = members.filter((m) => m.sees);
     const notSeeing = members.filter((m) => !m.sees);
-    box.innerHTML = `<h4 class="tag-h">En el equipo «${esc(st.hubName)}»</h4>
-      <div class="team-card">
+    box.innerHTML = `<h4 class="tag-h" data-ppanel="share">En el equipo «${esc(st.hubName)}»</h4>
+      <div class="team-card" data-ppanel="share">
         <div class="team-row"><b>${ic('users')} Compartido con el equipo</b>
           <span class="proj-muted">sincronizado: ${esc(st.lastSync ? new Date(st.lastSync).toLocaleString() : 'nunca')}</span>
           <span class="team-spacer"></span>
           <button type="button" class="primary" id="tt-sync" title="Sube y baja solo los hechos, notas y carpetas de este proyecto">${ic('refresh-cw')} Sincronizar este proyecto</button></div>
         <p class="tt-msg lib-msg"></p>
       </div>
-      <div class="team-card">
+      <div class="team-card" data-ppanel="share">
         <h3>Qué comparte este proyecto</h3>
         <p class="lib-hint">${isAdmin ? 'Marca lo que sale de los PC hacia el equipo en este proyecto. Lo desmarcado deja de subirse y de llegar a los demás (lo ya compartido se conserva en el servidor por si lo vuelves a marcar).' : 'Lo decide el administrador.'}</p>
         <div class="team-access tt-share">
@@ -806,7 +846,7 @@
         ${isAdmin && p.share.memories ? '<p class="lib-msg bad">Recuerdos activado: los prompts y respuestas de este proyecto llegarán a quienes lo ven. Los secretos conocidos se ocultan antes de guardarse, pero revisa que no haya nada personal.</p>' : ''}
         <p class="tt-msg lib-msg"></p>
       </div>
-      <div class="team-card">
+      <div class="team-card" data-ppanel="share">
         <h3>Qué se comparte y qué no</h3>
         <table class="team-table tt-table"><tbody>
           <tr><th colspan="5">Repos</th></tr>${st.repos.map(repoRow).join('') || '<tr><td colspan="5" class="proj-muted">Ninguno</td></tr>'}
@@ -825,7 +865,7 @@
         </tbody></table>
         <p class="tt-msg lib-msg"></p>
       </div>
-      ${isAdmin ? `<div class="team-card">
+      ${isAdmin ? `<div class="team-card" data-ppanel="members">
         <h3>Miembros del proyecto (${seeing.length})</h3>
         <label class="team-inline"><input type="checkbox" id="tt-general" ${p.general ? 'checked' : ''}> <b>Todo el equipo (General)</b> <span class="proj-muted">· incluye a quienes se unan después</span></label>
         ${st.groups.length ? `<div class="team-access">Equipos: ${st.groups.map((g) => `<label><input type="checkbox" class="tt-group" value="${g.id}" ${g.selected ? 'checked' : ''}> ${esc(g.name)} <span class="proj-muted">(${g.members})</span></label>`).join('')}</div>` : ''}
@@ -846,7 +886,7 @@
         <div id="tt-invite-out"></div>
         <p class="tt-msg lib-msg"></p>
       </div>` : ''}
-      <div class="team-card" id="tt-reports-card">
+      <div class="team-card" id="tt-reports-card" data-ppanel="reports">
         <h3>${isAdmin ? 'Reportes de actividad' : 'Lo que se reporta de ti'}</h3>
         <p class="lib-hint">${isAdmin
     ? 'Lo que cada invitado hizo con agentes en este proyecto. Llegan cuando cada persona sincroniza.'
@@ -857,7 +897,9 @@
         </div>
         <div id="tt-rep-list"><p class="lib-hint">Cargando…</p></div>
       </div>`;
-    if (note) teamMsg(box.querySelector('.team-card'), note, 'good');
+    state.teamInfo = { shared: true, admin: isAdmin, members: st.members || [], now: st.now };
+    applyPTab();
+    if (note) teamMsg(box.querySelector(`.team-card[data-ppanel="${state.ptab}"]`) || box.querySelector('.team-card'), note, 'good');
     wireTeam(st);
     loadReports(st);
   }

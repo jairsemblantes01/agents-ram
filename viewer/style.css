@@ -767,3 +767,39 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 @keyframes pres-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--user_prompt) 10%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .pres.on i { animation: none; } }
 .tt-member-role { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12.5px; }
+
+/* Pestañas de la página del proyecto */
+.ptabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 4px 0 14px; overflow-x: auto; }
+.ptabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 8px 14px; font: inherit; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; border-radius: 0; }
+.ptabs button:hover { color: var(--text); }
+.ptabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.ptabs button[hidden] { display: none; }
+.ptab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--user_prompt); box-shadow: 0 0 0 3px color-mix(in srgb, var(--user_prompt) 25%, transparent); }
+.ptab-dot[hidden] { display: none; }
+.tag-team.ptab-hidden { display: none; }
+.ppanel[hidden] { display: none; }
+#tag-team [data-ppanel][hidden] { display: none; }
+
+.ptab-info { display: inline-flex; color: var(--muted); }
+.ptabs button:hover .ptab-info, .ptabs button.on .ptab-info { color: var(--accent); }
+.ptab-note { display: flex; gap: 10px; align-items: flex-start; background: color-mix(in srgb, var(--accent) 8%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 13px; line-height: 1.5; }
+.ptab-note > .ic { color: var(--accent); width: 18px; height: 18px; margin-top: 1px; }
+
+/* Campanita de novedades del equipo */
+.bell-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 32px; margin-left: auto; border-radius: 8px; background: none; border: 1px solid transparent; color: var(--muted); cursor: pointer; }
+.bell-btn:hover { color: var(--text); border-color: var(--border); }
+.bell-btn[hidden] { display: none; }
+.bell-btn .ic { width: 18px; height: 18px; margin: 0; }
+.bell-btn + .tabs-more { margin-left: 0; }
+.bell-count { position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--note); color: #111; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
+.bell-count[hidden] { display: none; }
+/* Avisos emergentes */
+.toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; max-width: min(420px, calc(100vw - 32px)); }
+.toast { display: flex; gap: 10px; align-items: flex-start; background: var(--panel); border: 1px solid color-mix(in srgb, var(--note) 45%, var(--border)); border-radius: 10px; padding: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; animation: toast-in .18s ease-out; }
+.toast > .ic { color: var(--note); width: 18px; height: 18px; margin-top: 1px; }
+.toast ul { margin: 4px 0 0; padding-left: 16px; }
+.toast-actions { display: flex; gap: 4px; margin-left: auto; }
+.toast-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px; }
+@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+.bell-btn.live::after { content: ''; position: absolute; bottom: 4px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--user_prompt); }

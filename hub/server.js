@@ -272,8 +272,22 @@ const hubName = () => getMeta('name') || process.env.HUB_NAME || 'Agents RAM';
 const nowSql = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
+// Tiempo real (Server-Sent Events): cada PC de administrador mantiene abierta
+// GET /api/stream y recibe al momento las novedades y los cambios de presencia.
+const streams = new Set();
+function broadcast(type, data) {
+  const chunk = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of streams) { try { res.write(chunk); } catch { streams.delete(res); } }
+}
+// Un comentario cada 25 s mantiene viva la conexión a través de proxies (Traefik, nginx).
+setInterval(() => { for (const res of streams) { try { res.write(': ping\n\n'); } catch { streams.delete(res); } } }, 25000).unref();
+
 function event(userId, type, summary, projectId = null) {
-  db.prepare('INSERT INTO events (user_id, type, summary, project_id) VALUES (?, ?, ?, ?)').run(userId, type, summary, projectId);
+  const id = db.prepare('INSERT INTO events (user_id, type, summary, project_id) VALUES (?, ?, ?, ?)').run(userId, type, summary, projectId).lastInsertRowid;
+  if (streams.size) {
+    broadcast('team-event', db.prepare(`SELECT e.id, e.at, e.type, e.summary, e.project_id, u.name AS user
+      FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.id = ?`).get(id));
+  }
 }
 
 // Primer administrador, o claves nuevas con --reset-admin. Se muestran una vez.
@@ -806,12 +820,14 @@ async function route(req, res) {
     if (!PRESENCE_CLIENTS.includes(client)) return send(res, 400, { error: 'Agente no válido' });
     if (body.ended) {
       db.prepare('DELETE FROM presence WHERE user_id = ? AND client = ?').run(user.id, client);
+      broadcast('presence', { userId: user.id, presence: presenceOf(user.id), now: nowSql() });
       return send(res, 200, { ok: true });
     }
     const visible = new Set(visibleProjectIds(user));
     const ids = [...new Set((Array.isArray(body.projectIds) ? body.projectIds : []).map(Number))].filter((x) => visible.has(x)).slice(0, 20);
     db.prepare(`INSERT INTO presence (user_id, client, at, project_ids) VALUES (?, ?, datetime('now'), ?)
       ON CONFLICT(user_id, client) DO UPDATE SET at = excluded.at, project_ids = excluded.project_ids`).run(user.id, client, JSON.stringify(ids));
+    broadcast('presence', { userId: user.id, presence: presenceOf(user.id), now: nowSql() });
     return send(res, 200, { ok: true });
   }
 
@@ -930,6 +946,14 @@ async function route(req, res) {
 
   // --- Solo administrador ---
   if (user.role !== 'admin') return send(res, 403, { error: 'Solo el administrador' });
+
+  if (p === '/api/stream' && m === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write(`retry: 5000\nevent: hello\ndata: ${JSON.stringify({ hub: hubName(), now: nowSql() })}\n\n`);
+    streams.add(res);
+    req.on('close', () => streams.delete(res));
+    return undefined;
+  }
 
   if (p === '/api/admin/presence' && m === 'GET') {
     const users = db.prepare('SELECT id FROM users WHERE revoked = 0').all();
@@ -1129,6 +1153,8 @@ if (require.main === module) {
   // conexiones, cierra la base y sale, en vez de esperar a que lo maten.
   const shutdown = (sig) => {
     console.log(`${sig}: cerrando el hub`);
+    for (const res of streams) { try { res.end(); } catch { /* ya cerrada */ } }
+    streams.clear();
     server.close(() => { try { db.close(); } catch { /* ya cerrada */ } process.exit(0); });
     setTimeout(() => process.exit(0), 5000).unref();
   };
