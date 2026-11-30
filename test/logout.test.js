@@ -138,3 +138,73 @@ test('el administrador cierra sesión sin perder su clave', async (t) => {
   assert.equal(A.team.readConfig().role, 'admin');
 });
 
+
+test('salir de un proyecto, quitar una carpeta del equipo y renombrar', async (t) => {
+  const hub = await startHub();
+  t.after(() => hub.child.kill());
+  const admin = person('admin3');
+  let A = as(admin);
+  const root = path.join(admin.home, 'p', 'miapp');
+  realRepo(path.join(root, 'api'), 'git@github.com:toc/miapp.api.git', 'admin@toc.test');
+  realRepo(path.join(root, 'app'), 'git@github.com:toc/miapp.app.git', 'admin@toc.test');
+  A.db.setTag(A.db.openDb(), { tag: 'miapp', roots: [root] });
+  await A.team.connectAdmin(hub.url, hub.token, admin.opts);
+  const p = await A.team.shareTag('miapp', { opts: admin.opts });
+  const inv = await A.team.createInvite({ role: 'editor', projectIds: [p.id] });
+
+  const ana = person('ana3');
+  let B = as(ana);
+  const api = path.join(ana.home, 'toc', 'miapp', 'api');
+  const app = path.join(ana.home, 'toc', 'miapp', 'app');
+  realRepo(api, 'https://github.com/toc/miapp.api.git', 'ana@toc.test');
+  realRepo(app, 'https://github.com/toc/miapp.app.git', 'ana@toc.test');
+  await B.team.join(inv.url, 'Ana', { ...ana.opts, workspace: path.join(ana.home, 'toc') });
+  const tagOf = () => B.db.listTags(B.db.openDb()).find((x) => x.tag === 'miapp');
+  assert.deepEqual(tagOf().roots.sort(), [api, app].sort());
+
+  // Quitar una carpeta: no vuelve al sincronizar, y se puede devolver.
+  B.team.excludeRoot('miapp', app, ana.opts);
+  assert.deepEqual(tagOf().roots, [api]);
+  await B.team.sync(ana.opts);
+  assert.deepEqual(tagOf().roots, [api]);
+  assert.deepEqual(B.team.status().projects[0].excluded, [app]);
+  // También la última: el proyecto deja de estar agrupado, pero no reaparece.
+  B.team.excludeRoot('miapp', api, ana.opts);
+  assert.equal(tagOf(), undefined);
+  await B.team.sync(ana.opts);
+  assert.equal(tagOf(), undefined);
+  B.team.restoreRoot('miapp', api, ana.opts);
+  B.team.restoreRoot('miapp', app, ana.opts);
+  await B.team.sync(ana.opts);
+  assert.deepEqual(tagOf().roots.sort(), [api, app].sort());
+
+  // Un editor no puede renombrar un proyecto del equipo.
+  await assert.rejects(B.team.renameTeamProject('miapp', 'otra', ana.opts), /solo el administrador/);
+
+  // Salir del proyecto: se deja de recibir, la memoria no se toca, y se puede volver.
+  B.db.addObservation(B.db.openDb(), { session_id: 's', project_path: api, kind: 'note', summary: 'nota local' });
+  const out = B.team.leaveProject('miapp', ana.opts);
+  assert.equal(out.left, true);
+  assert.equal(tagOf(), undefined);
+  await B.team.sync(ana.opts);
+  assert.equal(tagOf(), undefined);
+  assert.equal(B.team.status().projects.length, 0);
+  assert.deepEqual(B.team.status().left.map((x) => x.name), ['miapp']);
+  assert.ok(B.db.openDb().prepare("SELECT 1 FROM observations WHERE summary = 'nota local'").get());
+  await B.team.rejoinProject(p.id, ana.opts);
+  assert.deepEqual(B.team.status().left, []);
+  assert.deepEqual(tagOf().roots.sort(), [api, app].sort());
+
+  // El administrador no "sale": elimina el proyecto del equipo.
+  A = as(admin);
+  assert.throws(() => A.team.leaveProject('miapp', admin.opts), /administrador/);
+  // Renombrar (administrador): cambia en el hub y en su proyecto local; Ana lo recibe.
+  const r = await A.team.renameTeamProject('miapp', 'Mi App', admin.opts);
+  assert.equal(r.name, 'Mi App');
+  assert.ok(A.db.listTags(A.db.openDb()).some((x) => x.tag === 'Mi App'));
+  B = as(ana);
+  await B.team.sync(ana.opts);
+  const tags = B.db.listTags(B.db.openDb()).map((x) => x.tag);
+  assert.ok(tags.includes('Mi App'));
+  assert.ok(!tags.includes('miapp'));
+});

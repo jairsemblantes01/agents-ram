@@ -1388,6 +1388,18 @@ async function route(req, res) {
     }
   }
 
+  // Cambiar solo el nombre de un proyecto (lo demás queda igual).
+  const projName = /^\/api\/projects\/(\d+)\/name$/.exec(p);
+  if (projName && m === 'PUT') {
+    const name = String((await readJson(req)).name || '').trim();
+    if (!PROJECT_RE.test(name)) return send(res, 400, { error: 'Nombre de proyecto no válido (letras, números, espacio, . _ -; máx. 40)' });
+    const cur = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(Number(projName[1]));
+    if (!cur) return send(res, 404, { error: 'No existe' });
+    if (db.prepare('SELECT 1 FROM projects WHERE name = ? AND id != ?').get(name, cur.id)) return send(res, 409, { error: `Ya hay un proyecto llamado «${name}»` });
+    db.prepare('UPDATE projects SET name = ? WHERE id = ?').run(name, cur.id);
+    event(user.id, 'project', `Proyecto «${cur.name}» renombrado a «${name}»`, cur.id);
+    return send(res, 200, { id: cur.id, name, previous: cur.name });
+  }
   const proj = /^\/api\/projects\/(\d+)$/.exec(p);
   if (proj && m === 'PUT') return send(res, 200, saveProject(await readJson(req), Number(proj[1]), user.id));
   if (proj && m === 'DELETE') {

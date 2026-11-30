@@ -141,7 +141,14 @@ async function handleTags(req, res, url) {
   if (req.method === 'PUT' && !name) {
     const body = await readJsonBody(req);
     graphCache.clear();
-    return sendJson(res, 200, setTag(db, { tag: body.tag, roots: body.roots, previous: body.previous ?? null }));
+    const previous = body.previous ?? null;
+    const before = previous !== null ? rootsOfTag(db, previous) : [];
+    // Proyecto del equipo: el nombre se cambia en el hub (solo el administrador).
+    let renamed = null;
+    if (previous !== null && body.tag !== previous) renamed = await team.renameTeamProject(previous, String(body.tag || '').trim());
+    const saved = setTag(db, { tag: body.tag, roots: body.roots, previous: renamed ? renamed.name : previous });
+    if (previous !== null) team.noteTagRoots(saved.tag, before, saved.roots);
+    return sendJson(res, 200, saved);
   }
   if (req.method === 'DELETE' && name) {
     graphCache.clear();
@@ -198,6 +205,11 @@ async function handleTeam(req, res, url) {
   if (what === 'locate') return ok(team.locate(body.project, body.folder || null));
   if (what === 'resolve') return ok(team.resolveConflict(body.kind, body.name, body.choice));
   if (what === 'leave') return ok(team.leave());
+  // Salir de un proyecto del equipo en este PC (no se borra nada) y volver.
+  if (what === 'leave-project') return ok(team.leaveProject(body.project));
+  if (what === 'rejoin-project') return ok(await team.rejoinProject(body.id));
+  if (what === 'restore-root') return ok(team.restoreRoot(body.tag, body.root));
+  if (what === 'exclude-root') return ok(team.excludeRoot(body.tag, body.root));
   // Cerrar sesión: no borra lo local, lo aparta hasta que ese usuario vuelva a entrar.
   if (what === 'logout') return ok(await team.logout({ force: !!body.force }));
   if (what === 'seen') return ok(team.markEventsSeen(body.id) || { ok: true });

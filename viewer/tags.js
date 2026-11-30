@@ -34,6 +34,45 @@
     el.className = `lib-msg ${tone}`;
   }
 
+  // Proyecto del equipo con este nombre (si hay equipo).
+  const teamProj = (name) => ((state.team && state.team.projects) || []).find((x) => x.name.toLowerCase() === String(name).toLowerCase()) || null;
+  const isMember = () => !!(state.team && state.team.role !== 'admin');
+
+  // Quitar una carpeta de un proyecto, guardando al momento. En un proyecto del equipo
+  // queda apartada en este PC (la sincronización no la vuelve a añadir).
+  async function removeRoot(tag, root) {
+    const t = state.tags.find((x) => x.tag === tag);
+    if (!t) return;
+    if (teamProj(tag)) await api('POST', '/api/team/exclude-root', { tag, root });
+    else {
+      const rest = t.roots.filter((r) => r !== root);
+      if (!rest.length) throw new Error('Es su única carpeta: para deshacer el proyecto usa «Quitar proyecto».');
+      await api('PUT', '/api/tags', { tag, roots: rest, previous: tag });
+    }
+    await refresh();
+    if (state.view === 'editor' && state.current === tag) {
+      const now = state.tags.find((x) => x.tag === tag);
+      if (now) { state.roots = now.roots.slice(); state.dirty = false; renderRoots(); } else showAll();
+    }
+  }
+
+  // Botón con confirmación de dos clics.
+  function armable(btn, label, fn, onError) {
+    let armed = false;
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!armed) {
+        armed = true;
+        btn.classList.add('armed');
+        btn.innerHTML = label;
+        setTimeout(() => { if (armed && btn.isConnected) { armed = false; btn.classList.remove('armed'); btn.innerHTML = ic('x'); } }, 4000);
+        return;
+      }
+      btn.disabled = true;
+      try { await fn(); } catch (err) { armed = false; btn.disabled = false; btn.classList.remove('armed'); btn.innerHTML = ic('x'); onError(err.message); }
+    });
+  }
+
   const tagInfo = (t) => {
     const covered = state.folders.filter((f) => t.roots.some((r) => within(f.path, r)));
     return { covered, total: covered.reduce((n, f) => n + f.count, 0) };
@@ -70,9 +109,12 @@
       li.innerHTML = `<button type="button" class="${state.view === 'editor' && state.current === t.tag ? 'on' : ''}">
         <span class="lib-dot" style="background:hsl(${hue(t.tag)} 70% 60%)"></span>
         <span class="lib-item-name">${esc(t.tag)}${state.team && (state.team.projects || []).some((x) => x.name.toLowerCase() === t.tag.toLowerCase()) ? ` <span class="lib-tag" title="Compartido con el equipo">${ic('users')} equipo</span>` : ''}</span>
-        <span class="lib-item-desc">${esc(t.roots.map(short).join(' · '))} · ${total} recuerdos</span>
-      </button>`;
+        <span class="lib-item-desc">${t.roots.length} carpeta(s) · ${total} recuerdos</span>
+      </button>
+      <ul class="side-roots" aria-label="Carpetas de ${esc(t.tag)}">${t.roots.map((r) => `<li><code title="${esc(r)}">${esc(short(r))}</code><button type="button" class="side-root-rm" data-root="${esc(r)}" title="Quitar esta carpeta del proyecto" aria-label="Quitar ${esc(short(r))}">${ic('x')}</button></li>`).join('')}</ul>
+      <p class="lib-msg side-msg"></p>`;
       li.querySelector('button').addEventListener('click', () => open(t.tag));
+      li.querySelectorAll('.side-root-rm').forEach((b) => armable(b, 'Quitar', () => removeRoot(t.tag, b.dataset.root), (m) => { const el = li.querySelector('.side-msg'); el.textContent = m; el.className = 'lib-msg side-msg bad'; }));
       const tree = document.createElement('details');
       tree.className = 'doc-tree';
       tree.dataset.tag = t.tag;
@@ -90,6 +132,24 @@
     for (const p of (state.team && state.team.projects) || []) {
       if (local.has(p.name.toLowerCase())) continue;
       if (ul.querySelector('.lib-none')) ul.innerHTML = '';
+      if ((p.excluded || []).length) {
+        // Quitaste todas sus carpetas en este PC: se pueden devolver.
+        const li = document.createElement('li');
+        li.className = 'team-missing';
+        li.innerHTML = `<details open>
+          <summary><span class="lib-dot" style="background:hsl(${hue(p.name)} 70% 60%)"></span>
+            <span class="lib-item-name">${esc(p.name)} <span class="lib-tag">${ic('users')} equipo</span></span>
+            <span class="lib-item-desc">Quitaste sus carpetas en este PC</span></summary>
+          <ul class="side-roots">${p.excluded.map((r) => `<li><code title="${esc(r)}">${esc(short(r))}</code><button type="button" class="side-root-back" data-root="${esc(r)}" title="Volver a añadirla">${ic('rotate-ccw')}</button></li>`).join('')}</ul>
+          <span class="lib-msg tm-msg"></span>
+        </details>`;
+        li.querySelectorAll('.side-root-back').forEach((b) => b.addEventListener('click', async () => {
+          b.disabled = true;
+          try { await api('POST', '/api/team/restore-root', { tag: p.name, root: b.dataset.root }); await refresh(); } catch (e) { b.disabled = false; const m = li.querySelector('.tm-msg'); m.textContent = e.message; m.className = 'lib-msg tm-msg bad'; }
+        }));
+        ul.appendChild(li);
+        continue;
+      }
       const li = document.createElement('li');
       li.className = 'team-missing';
       li.innerHTML = `<details>
@@ -122,6 +182,28 @@
         } catch (e) { say(e.message, 'bad'); }
       });
       ul.appendChild(li);
+    }
+    // Proyectos del equipo que dejaste en este PC: se puede volver.
+    const left = (state.team && state.team.left) || [];
+    if (left.length) {
+      const head = document.createElement('li');
+      head.className = 'side-left-head';
+      head.textContent = 'Proyectos que dejaste';
+      ul.appendChild(head);
+      for (const lp of left) {
+        const li = document.createElement('li');
+        li.className = 'side-left';
+        li.innerHTML = `<span class="lib-dot" style="background:hsl(${hue(lp.name)} 30% 45%)"></span><span class="side-left-name">${esc(lp.name)}</span><button type="button" class="tag-act">Volver a unirme</button><span class="lib-msg"></span>`;
+        li.querySelector('button').addEventListener('click', async (e) => {
+          e.target.disabled = true;
+          e.target.textContent = 'Sincronizando…';
+          try { await api('POST', '/api/team/rejoin-project', { id: lp.id }); await refresh(); } catch (err) {
+            e.target.disabled = false; e.target.textContent = 'Volver a unirme';
+            const m = li.querySelector('.lib-msg'); m.textContent = err.message; m.className = 'lib-msg bad';
+          }
+        });
+        ul.appendChild(li);
+      }
     }
   }
 
@@ -736,6 +818,7 @@
     $('#proj-doc').hidden = true;
     $('#tag-editor').hidden = false;
     $('#tag-name').value = name || '';
+    headActions(name);
     $('#tag-delete').hidden = name === null;
     $('#tag-delete').textContent = 'Eliminar';
     $('#tag-root-input').value = '';
@@ -743,6 +826,81 @@
     renderRoots();
     renderList();
     renderTeam();
+  }
+
+  // Cabecera del proyecto: renombrar y salir (o quitar, si es solo local).
+  function headActions(name) {
+    const box = $('#tag-head-actions');
+    const input = $('#tag-name');
+    headMsg('');
+    box.hidden = name === null;
+    input.readOnly = name !== null;
+    renaming(false);
+    if (name === null) return;
+    const tp = teamProj(name);
+    const member = tp && isMember();
+    $('#tag-rename').hidden = member;
+    const leave = $('#tag-leave');
+    leave.dataset.mode = member ? 'leave' : tp ? '' : 'remove';
+    leave.hidden = !leave.dataset.mode;
+    leave.classList.remove('armed');
+    leave.querySelector('span').textContent = member ? 'Salir del proyecto' : 'Quitar proyecto';
+    leave.title = member
+      ? 'Deja de recibirlo en este PC. No se borra nada: su memoria y sus carpetas se quedan, y puedes volver a unirte.'
+      : 'Deshace el proyecto: las carpetas y su memoria no se borran, pero dejan de compartirla.';
+  }
+
+  function headMsg(text, tone = '') {
+    const el = $('#tag-head-msg');
+    el.textContent = text;
+    el.className = `lib-msg tag-head-msg ${tone}`;
+  }
+
+  function renaming(on) {
+    const input = $('#tag-name');
+    $('#tag-rename').hidden = on || (teamProj(state.current) && isMember());
+    $('#tag-rename-ok').hidden = !on;
+    $('#tag-rename-cancel').hidden = !on;
+    $('#tag-leave').hidden = on || !$('#tag-leave').dataset.mode;
+    input.readOnly = !on && state.current !== null;
+    input.classList.toggle('editing', on);
+    if (on) { input.focus(); input.select(); }
+  }
+
+  async function saveName() {
+    const name = $('#tag-name').value.trim();
+    if (!name || name === state.current) { renaming(false); $('#tag-name').value = state.current; return; }
+    const t = state.tags.find((x) => x.tag === state.current);
+    $('#tag-rename-ok').disabled = true;
+    try {
+      const saved = await api('PUT', '/api/tags', { tag: name, roots: t ? t.roots : state.roots, previous: state.current });
+      await refresh();
+      show(saved.tag, saved.roots);
+      headMsg(teamProj(saved.tag) ? 'Nombre cambiado, también en el equipo.' : 'Nombre cambiado.', 'good');
+    } catch (e) { headMsg(e.message, 'bad'); } finally { $('#tag-rename-ok').disabled = false; }
+  }
+
+  async function leaveOrRemove() {
+    const b = $('#tag-leave');
+    const member = b.dataset.mode === 'leave';
+    if (!b.classList.contains('armed')) {
+      b.classList.add('armed');
+      b.querySelector('span').textContent = '¿Seguro? Clic otra vez';
+      headMsg(member
+        ? 'Dejarás de recibirlo en este PC. La memoria y las carpetas se quedan; puedes volver desde «Proyectos que dejaste».'
+        : 'Solo se borra el nombre: la memoria se queda, pero esas carpetas dejan de compartirla.', 'bad');
+      return;
+    }
+    b.disabled = true;
+    try {
+      if (member) await api('POST', '/api/team/leave-project', { project: state.current });
+      else await api('DELETE', `/api/tags/${encodeURIComponent(state.current)}`);
+      state.dirty = false;
+      state.view = 'all';
+      state.current = null;
+      await refresh();
+      showAll();
+    } catch (e) { headMsg(e.message, 'bad'); } finally { b.disabled = false; }
   }
 
   function open(name) {
@@ -772,13 +930,34 @@
     state.roots.forEach((r, i) => {
       const li = document.createElement('li');
       li.innerHTML = `<code>${esc(short(r))}</code><button type="button" title="Quitar">${ic('x')}</button>`;
-      li.querySelector('button').addEventListener('click', () => {
-        state.roots.splice(i, 1);
-        markDirty();
-        renderRoots();
-      });
+      const saved = state.current !== null && (state.tags.find((x) => x.tag === state.current) || { roots: [] }).roots.includes(r);
+      if (saved) {
+        // Carpeta ya guardada: se quita al momento (con confirmación).
+        armable(li.querySelector('button'), 'Quitar', () => removeRoot(state.current, r), (m) => msg(m, 'bad'));
+      } else {
+        li.querySelector('button').addEventListener('click', () => {
+          state.roots.splice(i, 1);
+          markDirty();
+          renderRoots();
+        });
+      }
       ul.appendChild(li);
     });
+    const tp = state.current !== null ? teamProj(state.current) : null;
+    for (const r of (tp && tp.excluded) || []) {
+      const li = document.createElement('li');
+      li.className = 'root-excluded';
+      li.innerHTML = `<code>${esc(short(r))}</code><span class="proj-muted">quitada en este PC</span><button type="button" title="Volver a añadirla">${ic('rotate-ccw')}</button>`;
+      li.querySelector('button').addEventListener('click', async () => {
+        try {
+          await api('POST', '/api/team/restore-root', { tag: state.current, root: r });
+          await refresh();
+          const now = state.tags.find((x) => x.tag === state.current);
+          if (now) { state.roots = now.roots.slice(); renderRoots(); }
+        } catch (e) { msg(e.message, 'bad'); }
+      });
+      ul.appendChild(li);
+    }
     const covered = state.folders.filter((f) => state.roots.some((r) => within(f.path, r)));
     $('#tag-covered').innerHTML = covered.length
       ? covered.map((f) => `<li><code>${esc(short(f.path))}</code><span>${f.repo && f.repo.slug ? `${esc(f.repo.slug)} · ` : ''}${f.count} recuerdos</span></li>`).join('')
@@ -1293,7 +1472,16 @@
   $('#tag-new').addEventListener('click', () => startNew());
   $('#tag-editor').addEventListener('submit', save);
   $('#tag-delete').addEventListener('click', remove);
-  $('#tag-name').addEventListener('input', markDirty);
+  $('#tag-name').addEventListener('input', () => { if (state.current === null) markDirty(); });
+  $('#tag-name').addEventListener('keydown', (e) => {
+    if (state.current === null || $('#tag-rename-ok').hidden) return;
+    if (e.key === 'Enter') { e.preventDefault(); saveName(); }
+    if (e.key === 'Escape') { $('#tag-name').value = state.current; renaming(false); }
+  });
+  $('#tag-rename').addEventListener('click', () => renaming(true));
+  $('#tag-rename-ok').addEventListener('click', saveName);
+  $('#tag-rename-cancel').addEventListener('click', () => { $('#tag-name').value = state.current; renaming(false); });
+  $('#tag-leave').addEventListener('click', leaveOrRemove);
   $('#tag-root-add').addEventListener('click', () => addRoot($('#tag-root-input').value));
   const input = $('#tag-root-input');
   input.addEventListener('input', renderSuggest);
