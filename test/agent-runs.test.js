@@ -102,3 +102,14 @@ test('Claude en paralelo: cada subagente toma el pendiente de su tipo, nunca el 
   assert.deepEqual([runs.get(db, 'sub:claude:P1:q').model, runs.get(db, 'sub:claude:P1:q').title], ['sonnet', null], 'QA no se come el pendiente del analista');
   assert.deepEqual([runs.get(db, 'sub:claude:P1:a').model, runs.get(db, 'sub:claude:P1:a').title], ['haiku', 'Spec A']);
 });
+
+test('«en esto»: action_at cambia solo cuando cambia la acción', () => {
+  const db = openDb();
+  runs.upsert(db, 'sub:claude:T:1', { client: 'claude', role: 'software-qa', status: 'running', last_action: 'Read a' });
+  db.prepare("UPDATE agent_runs SET action_at = datetime('now', '-90 seconds') WHERE key = 'sub:claude:T:1'").run();
+  runs.upsert(db, 'sub:claude:T:1', { last_action: 'Read a', bump: true });
+  const same = runs.get(db, 'sub:claude:T:1').action_at;
+  runs.upsert(db, 'sub:claude:T:1', { last_action: 'Bash: npm test', bump: true });
+  const changed = runs.get(db, 'sub:claude:T:1').action_at;
+  assert.ok(Date.parse(`${changed.replace(' ', 'T')}Z`) - Date.parse(`${same.replace(' ', 'T')}Z`) >= 80000);
+});

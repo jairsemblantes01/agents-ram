@@ -4,7 +4,7 @@
 // que sale de los hooks de Claude Code y Cursor y de agent_delegate (lib/agent-runs.js).
 (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=9#${id}"></use></svg>`;
+  const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=10#${id}"></use></svg>`;
   const STORE = 'agents-panel-open';
   const OPEN_MS = 2000;
   const CLOSED_MS = 8000;
@@ -75,10 +75,16 @@
   }
   let skew = 0; // reloj del visor vs. el del navegador
   const now = () => Date.now() + skew;
+  // Pie de la tarjeta: cuánto lleva en lo que hace ahora y el total.
   function timeText(r) {
     const start = ts(r.started_at);
-    if (r.status === 'running') return `${dur(now() - start)}`;
-    if (r.status === 'idle') return `activo hace ${dur(now() - ts(r.updated_at))}`;
+    if (r.status === 'running') {
+      const since = ts(r.action_at) || start;
+      const total = dur(now() - start);
+      return r.last_action ? `${dur(now() - since)} en esto · ${total} total` : `${total} trabajando`;
+    }
+    if (r.status === 'idle') return `en espera hace ${dur(now() - ts(r.updated_at))}`;
+    if (r.status === 'stale') return `sin señal hace ${dur(now() - ts(r.updated_at))}`;
     const end = ts(r.ended_at) || ts(r.updated_at);
     return `tardó ${dur(end - start)}`;
   }
@@ -109,7 +115,7 @@
       <div class="ag-verb">${icon(d.ic)}<span>${esc(d.doing)}</span></div>
       ${r.title ? `<div class="ag-title" title="${esc(r.title)}">${esc(r.title)}</div>` : ''}
       ${r.last_action ? `<div class="ag-action" title="${esc(r.last_action)}">${esc(r.last_action)}</div>` : ''}
-      <div class="ag-meta"><span class="ag-time" data-time="${esc(r.key)}">${esc(timeText(r))}</span>${r.actions ? `<span>${r.actions} acción(es)</span>` : ''}</div>
+      <div class="ag-meta">${icon('clock')}<span class="ag-time" data-time="${esc(r.key)}">${esc(timeText(r))}</span>${r.actions ? `<span>${r.actions} acción(es)</span>` : ''}</div>
     </div>`;
   }
 
@@ -200,7 +206,8 @@
         } else if (!act && r.last_action) { lastSig = ''; }
         const meta = card.querySelector('.ag-meta');
         const n = r.actions ? `${r.actions} acción(es)` : '';
-        if (meta.children[1] ? meta.children[1].textContent !== n : !!n) meta.innerHTML = `<span class="ag-time" data-time="${esc(r.key)}">${esc(timeText(r))}</span>${n ? `<span>${n}</span>` : ''}`;
+        const cnt = meta.querySelector('.ag-time + span');
+        if (cnt ? cnt.textContent !== n : !!n) meta.innerHTML = `${icon('clock')}<span class="ag-time" data-time="${esc(r.key)}">${esc(timeText(r))}</span>${n ? `<span>${n}</span>` : ''}`;
       }
     }
   }
