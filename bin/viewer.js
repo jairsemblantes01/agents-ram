@@ -198,6 +198,8 @@ async function handleTeam(req, res, url) {
   if (what === 'locate') return ok(team.locate(body.project, body.folder || null));
   if (what === 'resolve') return ok(team.resolveConflict(body.kind, body.name, body.choice));
   if (what === 'leave') return ok(team.leave());
+  // Cerrar sesión: no borra lo local, lo aparta hasta que ese usuario vuelva a entrar.
+  if (what === 'logout') return ok(await team.logout({ force: !!body.force }));
   if (what === 'seen') return ok(team.markEventsSeen(body.id) || { ok: true });
   if (what === 'backup') return ok(await team.backup());
   if (what === 'hub' && m === 'PUT') return ok(await team.renameHub(body.name));

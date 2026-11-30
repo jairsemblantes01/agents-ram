@@ -6,7 +6,8 @@
 //   node bin/team.js sync                                   subir lo tuyo y bajar lo del equipo
 //   node bin/team.js guide                                  carpetas y repos que debes tener
 //   node bin/team.js resolve <skills|agents> <nombre> <theirs|mine>
-//   node bin/team.js leave
+//   node bin/team.js logout                                 cerrar sesión (lo local se conserva)
+//   node bin/team.js leave                                  desconectar y quitar lo del equipo de este PC
 // Administrador
 //   node bin/team.js connect <url-del-hub> <clave-admin>
 //   node bin/team.js restore <url-del-hub> <código-de-recuperación>   (PC nueva)
@@ -226,6 +227,11 @@ async function main(args) {
       return null;
     }
     case 'resolve': return log(JSON.stringify(team.resolveConflict(a, b, c)));
+    case 'logout': {
+      const r = await team.logout();
+      if (!r.loggedOut) return log('No había ninguna sesión abierta.');
+      return log(`Sesión de ${r.name} cerrada. Lo de este usuario queda guardado en este PC y vuelve al entrar de nuevo.${r.note ? ` ${r.note}` : ''}`);
+    }
     case 'leave': {
       const r = team.leave();
       return log(r.left ? 'Desconectado del equipo.' : 'No había equipo conectado.');

@@ -870,6 +870,24 @@ async function route(req, res) {
     return send(res, 200, { user, hub: { name: hubName() }, account: { username: acc.username || null, hasPassword: !!acc.has_password } });
   }
 
+  // Cerrar sesión en este PC: la clave con la que llama deja de servir.
+  if (p === '/api/logout' && m === 'POST') {
+    const h = sha256(/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '')[1]);
+    const label = db.prepare('SELECT label FROM user_tokens WHERE token_hash = ?').get(h)?.label;
+    if (db.prepare('DELETE FROM user_tokens WHERE token_hash = ?').run(h).changes) {
+      event(user.id, 'logout', `${user.name} cerró sesión en ${label || 'un PC'}`);
+      return send(res, 200, { revoked: true });
+    }
+    // La clave principal (la de unirse). La del administrador no se toca: es la que
+    // usa para conectarse y solo se cambia con el código de recuperación.
+    if (user.role === 'admin') return send(res, 200, { revoked: false, note: 'La clave de administrador sigue valiendo: guárdala para volver a conectarte.' });
+    const acc = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(user.id);
+    if (!acc.pass_hash) return send(res, 409, { error: 'Crea antes tu usuario y contraseña: sin ellos no podrías volver a entrar' });
+    db.prepare('UPDATE users SET token_hash = ? WHERE id = ?').run(sha256(`revoked-${randomToken()}`), user.id);
+    event(user.id, 'logout', `${user.name} cerró sesión en un PC`);
+    return send(res, 200, { revoked: true });
+  }
+
   // Crear o cambiar tu usuario y contraseña (para entrar desde otros PCs).
   if (p === '/api/password' && m === 'POST') {
     const body = await readJson(req);

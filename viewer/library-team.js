@@ -96,6 +96,12 @@
           <p class="team-msg lib-msg"></p>
         </div>
       </div>`;
+    // Tras cerrar sesión, se rellena la dirección del equipo del último usuario.
+    api('GET').then((t) => {
+      if (!t.last) return;
+      if (!$('#team-pw-hub').value) $('#team-pw-hub').value = t.last.hub;
+      if (t.last.username && !$('#team-pw-user').value) $('#team-pw-user').value = t.last.username;
+    }).catch(() => {});
     $('#team-pw-login').addEventListener('click', (e) => busy(e.target, async () => {
       const r = await api('POST', '/login-password', { hub: $('#team-pw-hub').value.trim(), username: $('#team-pw-user').value.trim(), password: $('#team-pw-pass').value, workspace: $('#team-login-dir').value.trim() });
       $('#team-pw-pass').value = '';
@@ -676,6 +682,7 @@
 
   async function afterChange(note) {
     initAccountTab(); // conectar, unirse o desconectar muestra u oculta «Mi cuenta»
+    window.dispatchEvent(new Event('team-session-changed')); // menú del usuario en la cabecera
     await L().refresh();
     await render(note);
   }

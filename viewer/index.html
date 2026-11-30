@@ -20,6 +20,14 @@
       <input id="search-input" type="search" placeholder="Buscar en la memoria… (busqueda hibrida)" />
     </div>
     <button id="sync-all" class="sync-all" type="button" title="Sincroniza todo: equipo, documentos de los agentes y biblioteca en tus agentes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=6#refresh-cw"></use></svg><span>Sincronizar</span></button>
+    <div class="user-menu" id="user-menu">
+      <button id="user-btn" class="user-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="user-pop" title="Tu sesión">
+        <span id="user-avatar" class="user-avatar" aria-hidden="true"></span>
+        <span class="user-who"><span id="user-name" class="user-name">…</span><span id="user-sub" class="user-sub"></span></span>
+        <svg class="ic user-caret" aria-hidden="true"><use href="/icons.svg?v=7#chevron-down"></use></svg>
+      </button>
+      <div id="user-pop" class="user-pop" role="menu" hidden></div>
+    </div>
   </header>
 
   <nav class="tabs">
@@ -282,5 +290,6 @@
   <script src="/tags.js"></script>
   <script src="/vault.js"></script>
   <script src="/nav.js"></script>
+  <script src="/user-menu.js"></script>
 </body>
 </html>
