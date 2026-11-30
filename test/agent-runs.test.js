@@ -1,0 +1,104 @@
+// Panel «Agentes» (lib/agent-runs.js + hooks/agents-live.js): el líder con su modelo, los
+// subagentes de Claude (modelo de PreToolUse o del agente instalado) y de Cursor, las
+// acciones de cada uno y las delegaciones.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const test = require('node:test');
+const assert = require('node:assert');
+
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `agents-ram-runs-${p}-`));
+process.env.AGENTS_RAM_DB_DIR = tmp('db');
+process.env.HOME = tmp('home');
+fs.mkdirSync(path.join(process.env.HOME, '.claude', 'agents'), { recursive: true });
+fs.writeFileSync(path.join(process.env.HOME, '.claude', 'agents', 'software-qa.md'), '---\nname: software-qa\nmodel: sonnet\n---\nQA');
+const { openDb } = require('../lib/db');
+const runs = require('../lib/agent-runs');
+
+const HOOK = path.join(__dirname, '..', 'hooks', 'agents-live.js');
+const hook = (input, client) => execFileSync(process.execPath, [HOOK, ...(client ? ['--client', client] : [])], { input: JSON.stringify(input), env: process.env, encoding: 'utf-8' });
+
+test('líder: modelo al iniciar, trabajando con cada acción, en espera al responder', () => {
+  const db = openDb();
+  runs.leaderEvent(db, { client: 'claude', session_id: 'S1', cwd: '/p/app', model: 'claude-opus-5-5', status: 'idle' });
+  runs.leaderEvent(db, { client: 'claude', session_id: 'S1', cwd: '/p/app', status: 'running', title: 'arregla el login', action: 'Read src/login.js' });
+  let r = runs.get(db, 'lead:claude:S1');
+  assert.deepEqual([r.model, r.status, r.title, r.last_action, r.actions, r.ended_at], ['claude-opus-5-5', 'running', 'arregla el login', 'Read src/login.js', 1, null]);
+  runs.leaderEvent(db, { client: 'claude', session_id: 'S1', status: 'idle', action: 'Respondió' });
+  r = runs.get(db, 'lead:claude:S1');
+  assert.equal(r.status, 'idle');
+  assert.ok(r.ended_at);
+});
+
+test('Claude: PreToolUse da el modelo pedido; SubagentStart lo empareja; las acciones y el fin se registran', () => {
+  hook({ hook_event_name: 'PreToolUse', session_id: 'S1', cwd: '/p/app', tool_name: 'Agent', tool_use_id: 't1', tool_input: { subagent_type: 'code-reviewer', model: 'opus', description: 'Revisar el diff' } });
+  hook({ hook_event_name: 'PreToolUse', session_id: 'S1', cwd: '/p/app', tool_name: 'Bash', tool_use_id: 't2', tool_input: { command: 'ls' } });
+  hook({ hook_event_name: 'SubagentStart', session_id: 'S1', cwd: '/p/app', agent_id: 'a1', agent_type: 'code-reviewer' });
+  const db = openDb();
+  let r = runs.get(db, 'sub:claude:S1:a1');
+  assert.deepEqual([r.role, r.model, r.title, r.parent_key, r.status], ['code-reviewer', 'opus', 'Revisar el diff', 'lead:claude:S1', 'running']);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM agent_runs WHERE status = 'pending'").get().n, 0, 'el pendiente se consumió y Bash no creó ninguno');
+  runs.subagentAction(db, { client: 'claude', session_id: 'S1', agent_id: 'a1', action: 'Read src/login.js' });
+  hook({ hook_event_name: 'SubagentStop', session_id: 'S1', cwd: '/p/app', agent_id: 'a1', agent_type: 'code-reviewer', last_assistant_message: 'APPROVE' });
+  r = runs.get(db, 'sub:claude:S1:a1');
+  assert.deepEqual([r.status, r.actions, r.last_action], ['done', 1, 'Entregó: APPROVE']);
+});
+
+test('Claude sin modelo pedido: usa el del agente instalado; si tampoco, el del líder', () => {
+  hook({ hook_event_name: 'SubagentStart', session_id: 'S1', cwd: '/p/app', agent_id: 'a2', agent_type: 'software-qa' });
+  hook({ hook_event_name: 'SubagentStart', session_id: 'S1', cwd: '/p/app', agent_id: 'a3', agent_type: 'Explore' });
+  const db = openDb();
+  assert.equal(runs.get(db, 'sub:claude:S1:a2').model, 'sonnet');
+  assert.equal(runs.get(db, 'sub:claude:S1:a3').model, 'claude-opus-5-5');
+});
+
+test('Cursor: subagentStart con tipo, tarea y modelo; subagentStop lo cierra', () => {
+  hook({ hook_event_name: 'subagentStart', conversation_id: 'C1', parent_conversation_id: 'C1', workspace_roots: ['/p/app'], subagent_id: 'x1', subagent_type: 'software-developer', task: 'Implementa PLAN-1', subagent_model: 'cursor-grok-4.6-high' }, 'cursor');
+  const db = openDb();
+  let r = runs.get(db, 'sub:cursor:C1:x1');
+  assert.deepEqual([r.role, r.model, r.title, r.project_path, r.parent_key], ['software-developer', 'cursor-grok-4.6-high', 'Implementa PLAN-1', '/p/app', 'lead:cursor:C1']);
+  hook({ hook_event_name: 'subagentStop', conversation_id: 'C1', parent_conversation_id: 'C1', subagent_id: 'x1', status: 'completed' }, 'cursor');
+  r = runs.get(db, 'sub:cursor:C1:x1');
+  assert.equal(r.status, 'done');
+});
+
+test('delegación: un trabajo con modelo y rol; la sesión hija cuenta sus acciones en él', () => {
+  const db = openDb();
+  const key = runs.delegationStarted(db, { to: 'cursor', model: 'cursor-grok-4.6-high', role: 'software-developer', mode: 'write', task: 'Implementa X', cwd: '/p/app', from: 'Claude Code' });
+  process.env.AGENTS_RAM_RUN_KEY = key;
+  try {
+    assert.equal(runs.leaderEvent(db, { client: 'cursor', session_id: 'hija', cwd: '/p/app', status: 'running', action: 'Wrote x.js' }).key, key);
+    assert.equal(runs.get(db, 'lead:cursor:hija'), undefined, 'la sesión hija no aparece como otro líder');
+  } finally { delete process.env.AGENTS_RAM_RUN_KEY; }
+  runs.delegationEnded(db, key, { ok: true, text: 'IMPLEMENTED' });
+  const r = runs.get(db, key);
+  assert.deepEqual([r.status, r.actions, r.model, r.mode], ['done', 1, 'cursor-grok-4.6-high', 'write']);
+  const live = runs.live(db);
+  assert.ok(live.some((x) => x.key === key));
+  assert.ok(live.every((x) => x.status !== 'pending'));
+});
+
+test('el modelo del líder se lee del historial si la sesión empezó sin el hook', () => {
+  const f = path.join(tmp('tr'), 's.jsonl');
+  const big = JSON.stringify({ type: 'user', content: 'x'.repeat(900 * 1024) });
+  fs.writeFileSync(f, `${JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5' } })}\n${big}\n`);
+  assert.equal(runs.modelFromTranscript(f), 'claude-opus-5-5');
+  const db = openDb();
+  runs.leaderEvent(db, { client: 'claude', session_id: 'S9', cwd: '/p/x', status: 'running', action: 'Read a', transcript: f });
+  assert.equal(runs.get(db, 'lead:claude:S9').model, 'claude-opus-5-5');
+  assert.equal(runs.modelFromTranscript('/no/existe'), null);
+});
+
+test('Claude en paralelo: cada subagente toma el pendiente de su tipo, nunca el de otro', () => {
+  hook({ hook_event_name: 'PreToolUse', session_id: 'P1', cwd: '/p/app', tool_name: 'Agent', tool_use_id: 'u1', tool_input: { subagent_type: 'software-analyst', model: 'haiku', description: 'Spec A' } });
+  hook({ hook_event_name: 'PreToolUse', session_id: 'P1', cwd: '/p/app', tool_name: 'Agent', tool_use_id: 'u2', tool_input: { subagent_type: 'code-reviewer', model: 'opus', description: 'Revisión B' } });
+  // Arranca primero el revisor, y luego un QA que no se pidió con PreToolUse.
+  hook({ hook_event_name: 'SubagentStart', session_id: 'P1', cwd: '/p/app', agent_id: 'b', agent_type: 'code-reviewer' });
+  hook({ hook_event_name: 'SubagentStart', session_id: 'P1', cwd: '/p/app', agent_id: 'q', agent_type: 'software-qa' });
+  hook({ hook_event_name: 'SubagentStart', session_id: 'P1', cwd: '/p/app', agent_id: 'a', agent_type: 'software-analyst' });
+  const db = openDb();
+  assert.deepEqual([runs.get(db, 'sub:claude:P1:b').model, runs.get(db, 'sub:claude:P1:b').title], ['opus', 'Revisión B']);
+  assert.deepEqual([runs.get(db, 'sub:claude:P1:q').model, runs.get(db, 'sub:claude:P1:q').title], ['sonnet', null], 'QA no se come el pendiente del analista');
+  assert.deepEqual([runs.get(db, 'sub:claude:P1:a').model, runs.get(db, 'sub:claude:P1:a').title], ['haiku', 'Spec A']);
+});

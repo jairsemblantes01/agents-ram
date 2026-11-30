@@ -6,6 +6,9 @@ const { embed } = require('../lib/embeddings');
 const { summarizeToolUse } = require('../lib/summarize');
 const { beat } = require('../lib/presence');
 const { readStdinJson, safeRun, CLIENT } = require('../lib/hook-io');
+// Panel «Agentes» del visor: nunca debe romper el hook.
+function live(fn) { try { fn(require('../lib/agent-runs')); } catch { /* sin panel, sin problema */ } }
+
 
 // Este hook corre tras cada herramienta y bloquea a Claude mientras tanto:
 // el embedding es opcional y con el modelo caliente tarda ~13 ms, así que si
@@ -26,6 +29,11 @@ safeRun(async () => {
   }
 
   const summary = summarizeToolUse(tool_name, tool_input || {});
+  live((runs) => {
+    const action = summary || tool_name;
+    if (input.agent_id) runs.subagentAction(db, { client: CLIENT, session_id: session_id || 'sin-sesion', agent_id: input.agent_id, action });
+    else runs.leaderEvent(db, { client: CLIENT, session_id, cwd: cwd || process.cwd(), model: input.model, status: 'running', action, transcript: input.transcript_path });
+  });
   if (!summary) return;
 
   const id = addObservation(db, {

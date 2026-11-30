@@ -6,6 +6,9 @@ const { openDb, recentMeaningful, recentObservations, projectFacts, pruneToolUse
 const { truncateMiddle, dedupeSimilar } = require('../lib/summarize');
 const { beat } = require('../lib/presence');
 const { readStdinJson, emitContext, safeRun, CLIENT } = require('../lib/hook-io');
+// Panel «Agentes» del visor: nunca debe romper el hook.
+function live(fn) { try { fn(require('../lib/agent-runs')); } catch { /* sin panel, sin problema */ } }
+
 const { env } = require('../lib/paths');
 
 const RECENT_LIMIT = 8;
@@ -53,6 +56,7 @@ function teamInstructions(db, projectPath) {
 
 safeRun(() => {
   const input = readStdinJson();
+  live((runs) => runs.leaderEvent(openDb(), { client: CLIENT, session_id: input.session_id, cwd: input.cwd || process.cwd(), model: input.model, status: 'idle' }));
   const projectPath = input.cwd || process.cwd();
   beat({ client: CLIENT, cwd: projectPath }); // presencia en el equipo (si hay)
 

@@ -34,7 +34,7 @@ test('withHooks / withoutHooks (cursor): formato plano, version 1 y desinstalaci
   assert.deepStrictEqual(config.hooks.sessionStart, [{ command: `${NODE} ${path.join(HOOKS_DIR, 'session-start.js')} --client cursor` }]);
 
   const { config: back, removed } = withoutHooks(config, 'cursor');
-  assert.strictEqual(removed.length, 4);
+  assert.strictEqual(removed.length, 6);
   assert.deepStrictEqual(back.hooks, start.hooks);
 });
 
@@ -77,7 +77,7 @@ test('withHooks: reemplaza las entradas de una copia del proyecto en otra carpet
   };
   const { config, added, replaced } = withHooks(start, 'claude', 'node');
   assert.deepStrictEqual(replaced.sort(), ['SessionStart', 'Stop']);
-  assert.strictEqual(added.length, 4);
+  assert.strictEqual(added.length, 7);
   assert.doesNotMatch(JSON.stringify(config), /\/home\/u\/viejo/);
   assert.deepStrictEqual(config.hooks.Stop[0], { hooks: [foreign] });
   assert.strictEqual(config.hooks.Stop.length, 2);
@@ -92,7 +92,7 @@ test('withHooks: los hooks registrados con `node` del PATH pasan a la ruta absol
   const start = { hooks: { Stop: [{ hooks: [foreign] }, bare('stop.js')], SessionStart: [bare('session-start.js')] } };
   const { config, added, replaced } = withHooks(start, 'claude', NODE);
   assert.deepStrictEqual(replaced.sort(), ['SessionStart', 'Stop']);
-  assert.strictEqual(added.length, 4);
+  assert.strictEqual(added.length, 7);
   assert.deepStrictEqual(config.hooks.Stop, [{ hooks: [foreign] }, { hooks: [{ type: 'command', command: `${NODE} ${path.join(HOOKS_DIR, 'stop.js')}` }] }]);
   // Con el mismo node ya no cambia nada.
   const again = withHooks(config, 'claude', NODE);
@@ -100,4 +100,15 @@ test('withHooks: los hooks registrados con `node` del PATH pasan a la ruta absol
   // Una ruta con espacios va entre comillas.
   const spaced = withHooks({}, 'claude', '/opt/mi node/bin/node').config.hooks.Stop[0].hooks[0].command;
   assert.ok(spaced.startsWith('"/opt/mi node/bin/node" '));
+});
+
+test('withHooks (claude): el panel «Agentes» registra PreToolUse solo para Agent/Task y los eventos de subagentes', () => {
+  const { config } = withHooks({}, 'claude', NODE);
+  assert.deepStrictEqual(config.hooks.PreToolUse, [{ matcher: 'Agent|Task', hooks: [{ type: 'command', command: `${NODE} ${path.join(HOOKS_DIR, 'agents-live.js')}` }] }]);
+  assert.ok(config.hooks.SubagentStart && config.hooks.SubagentStop);
+  assert.strictEqual(config.hooks.SessionStart[0].matcher, undefined);
+  const cur = withHooks({}, 'cursor', NODE).config.hooks;
+  assert.deepStrictEqual(cur.subagentStart, [{ command: `${NODE} ${path.join(HOOKS_DIR, 'agents-live.js')} --client cursor` }]);
+  // Desinstalar quita también agents-live.js.
+  assert.deepStrictEqual(withoutHooks(config, 'claude').config.hooks, {});
 });

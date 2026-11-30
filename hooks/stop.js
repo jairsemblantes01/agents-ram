@@ -4,6 +4,9 @@ const { openDb, addObservation, addEmbedding, lastSummaryOfSession } = require('
 const { embed } = require('../lib/embeddings');
 const { stripPrivate, truncateMiddle } = require('../lib/summarize');
 const { readStdinJson, safeRun, CLIENT, CLIENT_LABEL } = require('../lib/hook-io');
+// Panel «Agentes» del visor: nunca debe romper el hook.
+function live(fn) { try { fn(require('../lib/agent-runs')); } catch { /* sin panel, sin problema */ } }
+
 
 // Respuestas de una línea ("Listo", "Sí, ya está") no aportan nada al
 // recordarlas y llenaban la base: se descartan.
@@ -13,6 +16,7 @@ const EMBED_TIMEOUT_MS = 1500;
 safeRun(async () => {
   const input = readStdinJson();
   const { session_id, cwd, last_assistant_message } = input;
+  live((runs) => runs.leaderEvent(openDb(), { client: CLIENT, session_id, cwd: cwd || process.cwd(), model: input.model, status: 'idle', action: 'Respondió' }));
   if (!last_assistant_message) return;
 
   const clean = stripPrivate(last_assistant_message).trim().replace(/\s+/g, ' ');

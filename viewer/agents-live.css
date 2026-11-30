@@ -1,0 +1,155 @@
+/* Panel «Agentes»: modelos trabajando en cada proyecto (viewer/agents-live.js). */
+:root {
+  --ag-w: 380px;
+  --m-opus: #a78bfa;
+  --m-sonnet: #f5a524;
+  --m-haiku: #34d399;
+  --m-fable: #f472b6;
+  --m-grok: #22d3ee;
+  --m-gpt: #10b981;
+  --m-composer: #60a5fa;
+  --m-other: #94a3b8;
+  --ag-ok: #4ade80;
+  --ag-bad: #ff7b7b;
+}
+
+/* Botón de la cabecera */
+.agents-btn {
+  display: inline-flex; align-items: center; gap: 7px; position: relative; white-space: nowrap; height: 34px; padding: 0 10px 0 12px;
+  border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.agents-btn:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.agents-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.agents-btn .ic { width: 16px; height: 16px; margin: 0; }
+.agents-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--text); }
+.agents-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; background: var(--border); color: var(--muted); }
+.agents-btn.busy .agents-count { background: var(--ag-ok); color: #06210f; }
+.agents-btn.busy::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 1px solid var(--ag-ok); opacity: 0; animation: ag-ring 2.4s ease-out infinite; pointer-events: none; }
+
+/* Panel lateral */
+.agents-panel {
+  position: fixed; right: 0; top: var(--ag-top, 64px); bottom: 0; width: var(--ag-w); max-width: 100vw; z-index: 9;
+  background: color-mix(in srgb, var(--panel) 94%, #000); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; transform: translateX(0); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s;
+}
+.agents-panel[hidden] { display: flex; transform: translateX(105%); opacity: 0; pointer-events: none; visibility: hidden; transition: transform .22s ease-in, opacity .2s, visibility 0s .22s; }
+@media (min-width: 1280px) {
+  body.agents-open { padding-right: var(--ag-w); }
+  /* Acoplado: el panel ocupa todo el alto, sin dejar la esquina de la cabecera vacía. */
+  body.agents-open .agents-panel { top: 0; }
+}
+@media (max-width: 1279px) { .agents-panel { box-shadow: -18px 0 40px rgba(0, 0, 0, .45); } }
+@media (max-width: 480px) { .agents-panel { width: 100vw; } .agents-btn span:not(.agents-count) { display: none; } }
+
+.ag-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+.ag-head h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.ag-head h2 .ic { width: 17px; height: 17px; color: var(--accent); }
+.ag-head .ag-sub { font-size: 12px; color: var(--muted); }
+.ag-head .ag-close { margin-left: auto; background: none; border: 0; color: var(--muted); padding: 4px; cursor: pointer; border-radius: 6px; }
+.ag-head .ag-close:hover { color: var(--text); background: var(--border); }
+.ag-head .ag-close .ic { width: 16px; height: 16px; margin: 0; }
+
+.ag-body { flex: 1; overflow-y: auto; padding: 12px 12px 20px; display: flex; flex-direction: column; gap: 14px; }
+
+/* Un proyecto */
+.ag-proj { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--panel); }
+.ag-proj-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-width: 0; }
+.ag-proj-head .ic { width: 15px; height: 15px; color: var(--muted); flex: 0 0 auto; margin: 0; }
+.ag-proj-head b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-proj-head .ag-tally { margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.ag-proj-head .ag-tally.on { color: var(--ag-ok); }
+
+/* Árbol: líder arriba, sus agentes debajo unidos por líneas */
+.ag-tree { position: relative; }
+.ag-kids { position: relative; margin-left: 19px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ag-kids::before { /* tronco */
+  content: ""; position: absolute; left: 0; top: -8px; bottom: 22px; width: 2px; border-radius: 2px;
+  background: linear-gradient(var(--border), var(--border));
+}
+.ag-kids.flow::before {
+  background: repeating-linear-gradient(180deg, var(--c, var(--accent)) 0 6px, transparent 6px 12px);
+  background-size: 2px 12px; animation: ag-flow-y .7s linear infinite; opacity: .75;
+}
+.ag-kid { position: relative; }
+.ag-kid::before { /* rama hacia la tarjeta */
+  content: ""; position: absolute; left: -20px; top: 22px; width: 20px; height: 2px; border-radius: 2px; background: var(--border);
+}
+.ag-kid.running::before {
+  background: repeating-linear-gradient(90deg, var(--c) 0 6px, transparent 6px 12px);
+  background-size: 12px 2px; animation: ag-flow-x .6s linear infinite;
+}
+.ag-kid.running::after { /* paquete que viaja del líder al agente */
+  content: ""; position: absolute; left: -22px; top: 20px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--c); box-shadow: 0 0 8px var(--c); animation: ag-packet 1.6s ease-in-out infinite;
+}
+
+/* Tarjeta de un agente */
+.ag-card {
+  --c: var(--m-other);
+  position: relative; display: grid; grid-template-columns: 38px 1fr; gap: 4px 10px; align-items: start;
+  padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 9%, transparent), transparent 60%);
+  transition: border-color .3s, opacity .4s, background .3s;
+}
+.ag-card.running { border-color: color-mix(in srgb, var(--c) 55%, var(--border)); }
+.ag-card.running::after { /* barrido de trabajo */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--c) 14%, transparent) 50%, transparent 70%);
+  background-size: 250% 100%; animation: ag-sweep 2.6s ease-in-out infinite;
+}
+.ag-card.done, .ag-card.idle { opacity: .72; }
+.ag-card.stale { opacity: .55; border-style: dashed; }
+.ag-card.error { border-color: color-mix(in srgb, var(--ag-bad) 60%, var(--border)); }
+.ag-card.fresh { animation: ag-in .45s cubic-bezier(.2, .8, .2, 1); }
+
+.ag-avatar {
+  position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; grid-row: span 3;
+  background: color-mix(in srgb, var(--c) 22%, var(--bg)); color: var(--c); font-weight: 800; font-size: 13px; letter-spacing: .02em;
+  border: 1.5px solid color-mix(in srgb, var(--c) 70%, transparent);
+}
+.ag-card.running .ag-avatar::before, .ag-card.running .ag-avatar::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--c); opacity: 0; animation: ag-ring 2s ease-out infinite;
+}
+.ag-card.running .ag-avatar::after { animation-delay: 1s; }
+.ag-state { position: absolute; right: -2px; bottom: -2px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); }
+.ag-state .ic { width: 10px; height: 10px; margin: 0; }
+.ag-card.done .ag-state { color: var(--ag-ok); }
+.ag-card.error .ag-state { color: var(--ag-bad); }
+.ag-card.running .ag-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--ag-ok); box-shadow: 0 0 6px var(--ag-ok); animation: ag-blink 1.2s ease-in-out infinite; }
+
+.ag-top { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.ag-role { font-weight: 650; font-size: 13px; }
+.ag-model { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); white-space: nowrap; }
+.ag-client { font-size: 11px; color: var(--muted); }
+.ag-verb { font-size: 12.5px; display: flex; align-items: center; gap: 6px; color: var(--text); min-width: 0; }
+.ag-verb .ic { width: 13px; height: 13px; margin: 0; color: var(--c); flex: 0 0 auto; }
+.ag-card.running .ag-verb span::after { content: "…"; display: inline-block; width: 1.2em; overflow: hidden; vertical-align: bottom; animation: ag-dots 1.4s steps(4, end) infinite; }
+.ag-title { font-size: 12px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; }
+.ag-action { grid-column: 2; font-size: 11.5px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px dashed var(--border); padding-top: 5px; margin-top: 2px; }
+.ag-action.changed { animation: ag-tick .6s ease-out; }
+.ag-meta { grid-column: 2; display: flex; gap: 8px; font-size: 11px; color: var(--muted); }
+.ag-meta .ag-time { font-variant-numeric: tabular-nums; }
+
+/* Vacío y leyenda */
+.ag-empty { text-align: center; color: var(--muted); font-size: 13px; padding: 36px 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ag-empty .ic { width: 34px; height: 34px; color: var(--border); animation: ag-float 3.5s ease-in-out infinite; }
+.ag-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.ag-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.ag-legend i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+
+@keyframes ag-ring { 0% { transform: scale(.85); opacity: .7; } 100% { transform: scale(1.35); opacity: 0; } }
+@keyframes ag-flow-x { to { background-position: 12px 0; } }
+@keyframes ag-flow-y { to { background-position: 0 12px; } }
+@keyframes ag-packet { 0% { transform: translateX(0); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateX(20px); opacity: 0; } }
+@keyframes ag-sweep { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
+@keyframes ag-blink { 50% { opacity: .35; } }
+@keyframes ag-dots { from { width: 0; } to { width: 1.2em; } }
+@keyframes ag-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes ag-tick { from { color: var(--text); background: color-mix(in srgb, var(--c) 18%, transparent); } to { background: transparent; } }
+@keyframes ag-float { 50% { transform: translateY(-5px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .agents-panel, .agents-panel * , .agents-btn::after { animation: none !important; transition: none !important; }
+}
+/* El líder (raíz del árbol) no cuelga de nadie. */
+.ag-tree > .ag-kid::before, .ag-tree > .ag-kid::after { display: none; }

@@ -5,6 +5,9 @@ const { embed } = require('../lib/embeddings');
 const { summarizeUserPrompt, truncateMiddle, dedupeSimilar } = require('../lib/summarize');
 const { beat } = require('../lib/presence');
 const { readStdinJson, emitContext, canInject, allowPrompt, safeRun, CLIENT } = require('../lib/hook-io');
+// Panel «Agentes» del visor: nunca debe romper el hook.
+function live(fn) { try { fn(require('../lib/agent-runs')); } catch { /* sin panel, sin problema */ } }
+
 
 const MIN_RELEVANT_RESULTS = 1;
 const INJECT_LIMIT = 3;
@@ -20,6 +23,7 @@ safeRun(async () => {
   const { session_id, cwd } = input;
   beat({ client: CLIENT, cwd: cwd }); // presencia en el equipo (si hay)
   const user_input = input.prompt || input.user_input;
+  live((runs) => runs.leaderEvent(openDb(), { client: CLIENT, session_id, cwd: cwd || process.cwd(), model: input.model, status: 'running', title: user_input, action: 'Leyendo tu mensaje', transcript: input.transcript_path }));
   if (!user_input) return;
 
   const projectPath = cwd || process.cwd();

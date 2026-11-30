@@ -438,6 +438,24 @@ const server = http.createServer(async (req, res) => {
     const source = url.searchParams.get('source') || null;
     const tag = url.searchParams.get('tag') || null;
 
+    // Panel «Agentes»: quién trabaja ahora en cada proyecto, con qué modelo y haciendo qué.
+    if (url.pathname === '/api/agents-live') {
+      const runs = require('../lib/agent-runs').live(db, { minutes: Number(url.searchParams.get('minutes')) || 30 });
+      const tags = listTags(db);
+      const within = (p, r) => p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+      const groups = new Map();
+      for (const r of runs) {
+        const p = r.project_path || '';
+        const t = tags.find((x) => x.roots.some((root) => within(p, root)));
+        const name = t ? t.tag : (path.basename(p) || 'sin proyecto');
+        const key = t ? `tag:${t.tag}` : `path:${p}`;
+        if (!groups.has(key)) groups.set(key, { key, name, path: t ? t.roots[0] : p, runs: [] });
+        groups.get(key).runs.push(r);
+      }
+      const order = (g) => -Math.max(...g.runs.map((r) => (r.status === 'running' ? 1e12 : 0) + new Date(`${r.updated_at.replace(' ', 'T')}Z`).getTime()));
+      return sendJson(res, 200, { now: new Date().toISOString(), projects: [...groups.values()].sort((a, b) => order(a) - order(b)) });
+    }
+
     if (url.pathname === '/api/stats') {
       const project_path = url.searchParams.get('project') || null;
       return sendJson(res, 200, overallStats(db, { project_path, source, tag }));
