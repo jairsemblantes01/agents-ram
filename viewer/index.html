@@ -31,11 +31,13 @@
   </header>
 
   <nav class="tabs">
-    <button class="tab active" data-view="tags-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#folder"></use></svg> Proyectos</button>
-    <button class="tab" data-view="library-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#library"></use></svg> Biblioteca</button>
-    <button class="tab" data-view="team-view" id="team-tab"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#users"></use></svg> Equipos</button>
-    <button class="tab" data-view="vault-view" id="vault-tab" hidden title="Solo para el administrador del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#lock"></use></svg> Información</button>
-    <button class="tab" data-view="account-view" id="account-tab" hidden title="Tu usuario y contraseña, y tus otros PCs"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#circle-user"></use></svg> Mi cuenta</button>
+    <div class="tabs-scroll">
+      <button class="tab active" data-view="tags-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#folder"></use></svg> Proyectos</button>
+      <button class="tab" data-view="library-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#library"></use></svg> Biblioteca</button>
+      <button class="tab" data-view="team-view" id="team-tab"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#users"></use></svg> Equipos</button>
+      <button class="tab" data-view="vault-view" id="vault-tab" hidden title="Solo para el administrador del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#lock"></use></svg> Información</button>
+      <button class="tab" data-view="account-view" id="account-tab" hidden title="Tu usuario y contraseña, y tus otros PCs"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#circle-user"></use></svg> Mi cuenta</button>
+    </div>
     <button id="bell-btn" class="bell-btn" type="button" hidden title="Novedades del equipo" aria-label="Novedades del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#bell"></use></svg><span id="bell-count" class="bell-count" hidden></span></button>
     <div class="tabs-more">
       <button id="more-btn" class="more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" title="Más vistas">

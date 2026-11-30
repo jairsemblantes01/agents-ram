@@ -6,6 +6,30 @@
   const menu = document.getElementById('more-menu');
   const label = document.getElementById('more-label');
   const items = [...menu.querySelectorAll('.more-item')];
+  const strip = document.querySelector('.tabs-scroll');
+
+  function reveal(tab) {
+    if (!strip || !tab || !strip.contains(tab) || strip.scrollWidth <= strip.clientWidth) return;
+    const s = strip.getBoundingClientRect(), r = tab.getBoundingClientRect();
+    const cs = getComputedStyle(strip);
+    const padL = parseFloat(cs.scrollPaddingInlineStart) || 0;
+    const padR = parseFloat(cs.scrollPaddingInlineEnd) || 0;
+    if (r.left < s.left + padL) strip.scrollLeft -= (s.left + padL) - r.left;
+    else if (r.right > s.right - padR) strip.scrollLeft += r.right - (s.right - padR);
+  }
+
+  function revealActive() {
+    reveal(strip.querySelector('.tab.active'));
+  }
+
+  if (strip) {
+    strip.addEventListener('focusin', (e) => {
+      const tab = e.target.closest('.tab');
+      if (tab) reveal(tab);
+    });
+    window.addEventListener('resize', revealActive);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(revealActive).observe(strip);
+  }
 
   function setOpen(open) {
     menu.hidden = !open;
@@ -24,6 +48,7 @@
     btn.classList.toggle('active', inMenu);
     label.innerHTML = inMenu ? tab.innerHTML.trim() : '';
     if (inMenu) setOpen(false);
+    else reveal(tab);
   }));
 
   document.addEventListener('click', (e) => {
