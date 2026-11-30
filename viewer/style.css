@@ -52,9 +52,11 @@ h1 {
 .controls {
   display: flex;
   gap: 8px;
-  flex: 1;
+  /* Base de 360 px: si no caben en la fila (tableta, panel «Agentes» abierto), pasan a
+     su propia línea de la cabecera en vez de montarse sobre el logo. */
+  flex: 1 1 360px;
   justify-content: flex-end;
-  min-width: 260px;
+  min-width: 0;
 }
 
 select, input[type="search"] {
@@ -580,6 +582,10 @@ main { padding: 16px 24px 60px; max-width: 900px; margin: 0 auto; }
    se limita para que la cabecera no se salga de la ventana. */
 #project-select { width: min(360px, 38vw); text-overflow: ellipsis; }
 #source-select { max-width: 180px; }
+/* Si falta sitio en la cabecera (botón «Agentes», panel abierto, tableta), los controles
+   se encogen en vez de salirse por la izquierda; donde caben, no cambia nada. */
+#project-select, #source-select { flex: 0 1 auto; min-width: 90px; }
+#search-input { flex: 0 1 320px; min-width: 120px; }
 
 /* Biblioteca: equipo */
 .lib-team-line { margin: 8px 0 0; font-size: 12px; color: var(--accent); cursor: pointer; }
