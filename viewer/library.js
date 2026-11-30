@@ -56,8 +56,8 @@ Eres un agente que ...
   async function api(method, path, body) {
     const res = await fetch(`/api/library${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify(body === undefined ? {} : body),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
@@ -335,7 +335,7 @@ Eres un agente que ...
     renderTargets(item);
     renderAudience(kind, name, state.isNew ? null : source);
     const conflict = t && source === 'team' && t.conflicts.includes(`${kind}/${name}`);
-    if (conflict) msg('Conflicto: alguien cambió esto en el equipo mientras tú también lo cambiabas. Resuélvelo en Equipo.', 'bad');
+    if (conflict) msg('Conflicto: alguien cambió esto en el equipo mientras tú también lo cambiabas. Resuélvelo en Equipos.', 'bad');
     if (readOnly) {
       $('#lib-client-boxes').querySelectorAll('input').forEach((cb) => { cb.disabled = true; });
       msg(item && item.shadowed

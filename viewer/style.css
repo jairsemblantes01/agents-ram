@@ -977,3 +977,47 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .doc-branches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; margin: -4px 0 8px; }
 .doc-file .doc-branch { margin-left: 6px; font-size: 10.5px; color: var(--fact); opacity: .85; }
 .item-branch { text-transform: none; letter-spacing: normal; }
+
+/* Confirmar escribiendo el nombre del proyecto (viewer/confirm-name.js) */
+.confirm-name { border: 1px solid #ff6b6b; background: color-mix(in srgb, #ff6b6b 8%, transparent); border-radius: 10px; padding: 12px 14px; margin: 0 0 12px; display: flex; flex-direction: column; gap: 10px; }
+.confirm-name-text { margin: 0; font-size: 13px; line-height: 1.45; }
+.confirm-name-label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.confirm-name-label b { color: var(--text, inherit); font-family: ui-monospace, monospace; user-select: all; }
+.confirm-name-label input { max-width: 320px; background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 9px; font: inherit; font-size: 13px; }
+.confirm-name-label input:focus { outline: none; border-color: #ff6b6b; }
+.confirm-name-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.confirm-name-ok:disabled { opacity: .45; cursor: not-allowed; }
+.confirm-name-err:empty { display: none; }
+
+/* Equipos: grupos con su gente (viewer/library-team.js teamsCard) */
+.tg-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 4px 0 12px; }
+.tg-stats > div { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.tg-stats b { font-size: 22px; line-height: 1.1; }
+.tg-stats span { font-size: 12px; color: var(--muted); }
+.tg-now { margin: 0 0 12px; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tg-now .ic { width: 14px; height: 14px; color: #4ade80; }
+.tg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.tgroup { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tgroup-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tgroup-head h4 { margin: 0; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
+.tgroup-head h4 .ic { width: 16px; height: 16px; }
+.tgroup-head button { font-size: 12px; padding: 3px 8px; display: inline-flex; align-items: center; gap: 4px; }
+.tgroup-head button .ic { width: 13px; height: 13px; margin: 0; }
+.tgroup > .lib-hint { margin: 0; }
+.tg-projects { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+.tg-project { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: transparent; color: inherit; }
+.tg-project:hover { border-color: var(--accent); }
+.tg-project .ic { width: 12px; height: 12px; margin: 0; }
+.tg-editor { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; border-top: 1px dashed var(--border); padding-top: 10px; }
+.tg-editor[hidden] { display: none; }
+.tg-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tg-person { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 8px; min-width: 0; }
+.tg-person:hover { background: color-mix(in srgb, var(--border) 35%, transparent); }
+.tg-who { min-width: 0; flex: 1; }
+.tg-who b { font-size: 13.5px; }
+.tg-who .proj-muted { font-size: 11.5px; }
+.tg-pres { font-size: 12px; text-align: right; max-width: 45%; }
+.tg-new { margin-top: 12px; }
+.tg-new input { flex: 0 1 280px; }
+.tg-rename-row input { flex: 1; min-width: 140px; }
+@media (max-width: 720px) { .tg-grid { grid-template-columns: 1fr; } .tg-pres { max-width: 50%; } }

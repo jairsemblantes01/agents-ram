@@ -20,8 +20,8 @@
   async function api(method, path, body) {
     const res = await fetch(path, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify(body === undefined ? {} : body),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
@@ -861,7 +861,7 @@
     const del = $('#tag-team-delete');
     del.hidden = !(tp && !member);
     del.classList.remove('armed');
-    del.querySelector('span').textContent = 'Eliminar del equipo';
+    document.querySelectorAll('#tag-editor > .confirm-name').forEach((x) => x.remove());
     leave.title = member
       ? 'Deja de recibirlo en este PC. No se borra nada: su memoria y sus carpetas se quedan, y puedes volver a unirte.'
       : 'Deshace el proyecto: las carpetas y su memoria no se borran, pero dejan de compartirla.';
@@ -922,24 +922,26 @@
   }
 
   // Administrador: borrar el proyecto en el hub. El proyecto local se queda.
-  async function deleteFromTeam() {
-    const b = $('#tag-team-delete');
+  function deleteFromTeam() {
     const tp = teamProj(state.current);
     if (!tp) return;
-    if (!b.classList.contains('armed')) {
-      b.classList.add('armed');
-      b.querySelector('span').textContent = '¿Seguro? Clic otra vez';
-      headMsg(`Se borra «${tp.name}» del equipo con sus hechos, notas y carpetas compartidas en el hub. No se puede deshacer. Tu proyecto local y su memoria se quedan.`, 'bad');
-      return;
-    }
-    b.disabled = true;
-    try {
-      await api('DELETE', `/api/team/projects/${tp.id}`);
-      await api('POST', '/api/team/sync', {}).catch(() => null);
-      const name = state.current;
-      await refresh();
-      if (state.tags.some((x) => x.tag === name)) { show(name, state.tags.find((x) => x.tag === name).roots); headMsg('Eliminado del equipo. El proyecto sigue en este PC: «Quitar proyecto» lo deshace aquí.', 'good'); } else showAll();
-    } catch (e) { headMsg(e.message, 'bad'); } finally { b.disabled = false; }
+    const b = $('#tag-team-delete');
+    b.classList.add('armed');
+    headMsg('');
+    window.confirmByName({
+      after: $('#tag-head-msg'),
+      name: tp.name,
+      action: 'Eliminar del equipo',
+      message: `Se borra «${tp.name}» del equipo para todos, con sus hechos, notas, documentos y carpetas compartidas en el hub. No se puede deshacer. Tu proyecto local y su memoria se quedan.`,
+      onCancel: () => b.classList.remove('armed'),
+      onConfirm: async () => {
+        await api('DELETE', `/api/team/projects/${tp.id}`);
+        await api('POST', '/api/team/sync', {}).catch(() => null);
+        const name = state.current;
+        await refresh();
+        if (state.tags.some((x) => x.tag === name)) { show(name, state.tags.find((x) => x.tag === name).roots); headMsg('Eliminado del equipo. El proyecto sigue en este PC: «Quitar proyecto» lo deshace aquí.', 'good'); } else showAll();
+      },
+    });
   }
 
   function open(name) {

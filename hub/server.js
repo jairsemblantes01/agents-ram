@@ -1232,6 +1232,22 @@ async function route(req, res) {
 
   // Detalle de un proyecto: qué se comparte (repos, carpetas con sus archivos,
   // hechos y notas). El acceso (quién lo ve) solo se le muestra al administrador.
+  // Directorio del equipo para cualquier miembro: los equipos (grupos), quién está en cada uno,
+  // si tiene una sesión de agente abierta y qué proyectos ve cada equipo. Sin usuarios, PCs ni
+  // claves; a quien no es administrador solo le salen los proyectos que él mismo ve.
+  if (p === '/api/directory' && m === 'GET') {
+    const visible = visibleProjectIds(user);
+    const vis = new Set(visible);
+    const projects = projectRows(visible, { withAccess: true }).map((x) => ({ id: x.id, name: x.name, general: x.general, groups: x.groups, access: user.role === 'admin' ? x.access : x.access.filter((id) => id === user.id) }));
+    const users = db.prepare('SELECT id, name, role, created_at, last_seen FROM users WHERE revoked = 0 ORDER BY name COLLATE NOCASE').all().map((u) => ({
+      ...u, groups: groupsOf(u.id),
+      presence: presenceOf(u.id).map((x) => ({ ...x, projects: x.projects.filter((pr) => vis.has(pr.id)) })),
+    }));
+    const groups = db.prepare('SELECT id, name FROM groups ORDER BY name COLLATE NOCASE').all()
+      .map((g) => ({ ...g, members: db.prepare('SELECT gm.user_id FROM group_members gm JOIN users u ON u.id = gm.user_id WHERE gm.group_id = ? AND u.revoked = 0').all(g.id).map((r) => r.user_id) }));
+    return send(res, 200, { now: nowSql(), hub: { name: hubName() }, me: user.id, users, groups, projects });
+  }
+
   const det = /^\/api\/projects\/(\d+)\/details$/.exec(p);
   if (det && m === 'GET') {
     const pid = Number(det[1]);

@@ -173,6 +173,7 @@ async function handleTeam(req, res, url) {
       const [st, ev] = await Promise.all([team.adminState(), team.events()]);
       return ok({ ...st, events: ev.events, unseen: ev.unseen, folderSources: team.folderSources() });
     }
+    if (what === 'directory') return ok(await team.directory());
     if (what === 'devices') return ok(await team.listDevices());
     if (what === 'account') return ok(await team.account());
     if (what === 'code-tools') { const ct = require('../lib/code-tools'); return ok({ status: ct.readStatus(), missing: ct.missing(), enabled: ct.enabled(team.readConfig()) }); }

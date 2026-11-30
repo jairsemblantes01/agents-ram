@@ -14,8 +14,9 @@
   async function api(method, path = '', body) {
     const res = await fetch(`/api/team${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      // El visor solo acepta cambios con JSON (writeAllowed): un DELETE sin cuerpo también lo lleva.
+      headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify(body === undefined ? {} : body),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
@@ -305,6 +306,113 @@
     return [...g.map((x) => `equipo ${x}`), ...u].join(', ') || 'Solo administradores';
   }
 
+  // --- Equipos: los grupos con su gente, quién trabaja ahora y qué proyectos ve cada uno -------------
+  const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  const isActiveNow = (u, now) => window.AgentsPresence.isActive(u.presence, now);
+
+  function personRow(u, dir) {
+    return `<li class="tg-person">
+      <span class="user-avatar" aria-hidden="true">${esc(initials(u.name))}</span>
+      <div class="tg-who"><b>${esc(u.name)}</b>${u.id === dir.me ? ' <span class="proj-muted">(tú)</span>' : ''}
+        <div class="proj-muted">${esc(ROLE[u.role] || u.role)} · visto ${esc(when(u.last_seen))}</div></div>
+      <span class="tg-pres" data-presence-user="${u.id}">${window.AgentsPresence.html(u.presence, dir.now)}</span>
+    </li>`;
+  }
+
+  function teamBlock({ id, name, people, projects, note }, dir, isAdmin) {
+    const online = people.filter((u) => isActiveNow(u, dir.now)).length;
+    const candidates = dir.users.filter((u) => u.role !== 'admin');
+    return `<section class="tgroup" ${id ? `data-group="${id}"` : ''}>
+      <div class="tgroup-head">
+        <h4>${ic('users')} ${esc(name)}</h4>
+        <span class="lib-chip">${people.length} persona(s)</span>
+        ${online ? `<span class="lib-chip ok">${online} activa(s) ahora</span>` : ''}
+        <span class="team-spacer"></span>
+        ${isAdmin && id ? `<button type="button" class="tg-edit" title="Elegir quién está en este equipo">${ic('pencil')} Miembros</button>
+          <button type="button" class="tg-rename">Renombrar</button>
+          <button type="button" class="danger tg-del">Eliminar</button>` : ''}
+      </div>
+      ${note ? `<p class="lib-hint">${note}</p>` : ''}
+      <div class="tg-projects"><span class="proj-muted">Ve:</span> ${projects.length ? projects.map((pr) => `<button type="button" class="lib-chip tg-project" data-id="${pr.id}" title="Abrir el proyecto">${ic('folder')} ${esc(pr.name)}</button>`).join(' ') : '<span class="proj-muted">ningún proyecto todavía</span>'}</div>
+      ${isAdmin && id ? `<div class="tg-editor team-access" hidden>${candidates.length ? candidates.map((u) => `<label><input type="checkbox" class="tg-cb" value="${u.id}" ${people.some((x) => x.id === u.id) ? 'checked' : ''}> ${esc(u.name)}</label>`).join('') : '<span class="proj-muted">todavía no hay miembros invitados</span>'}
+        <button type="button" class="primary tg-save">Guardar miembros</button></div>` : ''}
+      ${people.length ? `<ul class="tg-people">${people.map((u) => personRow(u, dir)).join('')}</ul>` : '<p class="lib-hint">Nadie todavía.</p>'}
+    </section>`;
+  }
+
+  function teamsCard(dir, a, isAdmin) {
+    const byId = new Map(dir.users.map((u) => [u.id, u]));
+    const order = (list) => [...list].sort((x, y) => (isActiveNow(y, dir.now) - isActiveNow(x, dir.now)) || x.name.localeCompare(y.name));
+    const members = dir.users.filter((u) => u.role !== 'admin');
+    const active = order(dir.users.filter((u) => isActiveNow(u, dir.now)));
+    const general = dir.projects.filter((pr) => pr.general);
+    const loose = members.filter((u) => !(u.groups || []).length);
+    const invites = a ? a.invites.filter((i) => i.status === 'activa').length : 0;
+    const blocks = [
+      teamBlock({ name: 'General', people: order(dir.users), projects: general, note: 'Todas las personas del equipo están aquí. Lo que se comparte con General lo ve todo el mundo.' }, dir, isAdmin),
+      ...dir.groups.map((g) => teamBlock({ id: g.id, name: g.name, people: order(g.members.map((id) => byId.get(id)).filter(Boolean)), projects: dir.projects.filter((pr) => pr.general || (pr.groups || []).includes(g.id)) }, dir, isAdmin)),
+    ];
+    return `<div class="team-card teams-card">
+      <h3>Equipos</h3>
+      <div class="tg-stats">
+        <div><b>${dir.users.length}</b><span>personas</span></div>
+        <div><b>${active.length}</b><span>activas ahora</span></div>
+        <div><b>${dir.groups.length + 1}</b><span>equipos</span></div>
+        <div><b>${dir.projects.length}</b><span>proyectos${isAdmin ? '' : ' que ves'}</span></div>
+        ${isAdmin ? `<div><b>${invites}</b><span>invitaciones abiertas</span></div>` : ''}
+      </div>
+      ${active.length ? `<p class="tg-now">${ic('activity')} <b>Trabajando ahora:</b> ${active.map((u) => esc(u.name)).join(', ')}</p>` : ''}
+      ${isAdmin && loose.length && dir.groups.length ? `<p class="lib-hint">Solo en General (sin equipo específico): ${loose.map((u) => esc(u.name)).join(', ')}.</p>` : ''}
+      <div class="tg-grid">${blocks.join('')}</div>
+      ${isAdmin ? `<div class="team-row tg-new"><input id="team-group-name" type="text" placeholder="Nombre del equipo nuevo (p. ej. Backend)" maxlength="40"><button id="team-group-add" type="button">${ic('plus')} Crear equipo</button>
+        <span class="proj-muted">Para invitar gente o cambiar roles, ve a Miembros.</span></div>` : ''}
+      <p class="team-msg lib-msg"></p>
+    </div>`;
+  }
+
+  function wireTeams(dir) {
+    const card = box.querySelector('.teams-card');
+    if (!card) return;
+    window.AgentsPresence.watch();
+    card.querySelectorAll('.tg-project').forEach((b) => b.addEventListener('click', () => openProject(b.dataset.id)));
+    $('#team-group-add')?.addEventListener('click', (e) => busy(e.target, async () => {
+      const g = await api('POST', '/groups', { name: $('#team-group-name').value, members: [] });
+      await render(`Equipo «${g.name}» creado. Pulsa «Miembros» para elegir quién está.`);
+      box.querySelector(`.tgroup[data-group="${g.id}"] .tg-edit`)?.click();
+    }));
+    $('#team-group-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#team-group-add').click(); } });
+    card.querySelectorAll('.tgroup[data-group]').forEach((sec) => {
+      if (!sec.querySelector('.tg-edit')) return; // solo el administrador edita equipos
+      const g = dir.groups.find((x) => x.id === Number(sec.dataset.group));
+      sec.querySelector('.tg-edit').addEventListener('click', () => { const ed = sec.querySelector('.tg-editor'); ed.hidden = !ed.hidden; });
+      sec.querySelector('.tg-save')?.addEventListener('click', (e) => busy(e.target, async () => {
+        const members = [...sec.querySelectorAll('.tg-cb:checked')].map((x) => Number(x.value));
+        await api('POST', '/groups', { id: g.id, name: g.name, members });
+        await render(`Equipo «${g.name}»: ${members.length} persona(s).`);
+      }));
+      sec.querySelector('.tg-rename').addEventListener('click', () => {
+        const head = sec.querySelector('.tgroup-head');
+        if (sec.querySelector('.tg-rename-row')) return;
+        head.insertAdjacentHTML('afterend', `<div class="team-row tg-rename-row"><input type="text" value="${esc(g.name)}" maxlength="40" aria-label="Nombre nuevo del equipo"><button type="button" class="primary">Guardar nombre</button><button type="button" class="tg-rename-cancel">Cancelar</button></div>`);
+        const row = sec.querySelector('.tg-rename-row');
+        const input = row.querySelector('input');
+        input.focus(); input.select();
+        row.querySelector('.tg-rename-cancel').addEventListener('click', () => row.remove());
+        const save = row.querySelector('.primary');
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } if (e.key === 'Escape') row.remove(); });
+        save.addEventListener('click', () => busy(save, async () => {
+          await api('POST', '/groups', { id: g.id, name: input.value.trim(), members: g.members });
+          await render(`Equipo renombrado a «${input.value.trim()}».`);
+        }));
+      });
+      sec.querySelector('.tg-del').addEventListener('click', (e) => busy(e.target, async () => {
+        if (!armed(`grp${g.id}`, e.target, '¿Seguro? Sus miembros siguen en General')) return;
+        await api('DELETE', `/groups/${g.id}`);
+        await render(`Equipo «${g.name}» eliminado. Sus miembros siguen en General.`);
+      }));
+    });
+  }
+
   function adminCards(a, localTags) {
     // Lo que hiciste tú mismo no es novedad (igual que la campanita); que alguien se una, sí.
     const myName = (a.users.find((u) => u.id === a.userId) || {}).name;
@@ -319,11 +427,6 @@
         <button type="button" class="primary team-open-project" data-id="${p.id}">Ver y gestionar</button></div>
     </div>`).join('');
     const sharable = localTags.filter((t) => !a.projects.some((p) => p.name.toLowerCase() === t.tag.toLowerCase()));
-    const groups = a.groups.map((g) => `<div class="team-project">
-      <div class="team-row"><b>${ic('users')} ${esc(g.name)}</b> <span class="proj-muted">${g.members.length} miembro(s)</span><span class="team-spacer"></span>
-        <button type="button" class="danger team-del-group" data-id="${g.id}">Eliminar equipo</button></div>
-      <div class="team-access">${members.length ? members.map((u) => `<label><input type="checkbox" class="team-group-cb" data-group="${g.id}" value="${u.id}" ${g.members.includes(u.id) ? 'checked' : ''}> ${esc(u.name)} <span class="proj-muted">(${ROLE[u.role]})</span></label>`).join('') : '<span class="proj-muted">todavía no hay miembros invitados</span>'}</div>
-    </div>`).join('');
     return `
       <div class="team-card ${unseen.length ? 'highlight' : ''}">
         <h3>Novedades ${unseen.length ? `<span class="lib-chip pending">${unseen.length} sin ver</span>` : ''}</h3>
@@ -338,13 +441,6 @@
           <select id="team-share-tag">${sharable.length ? sharable.map((t) => `<option value="${esc(t.tag)}">${esc(t.tag)} · ${t.roots.map((r) => esc(short(r))).join(', ')}</option>`).join('') : '<option value="">(no hay proyectos locales sin compartir: créalos en Proyectos)</option>'}</select>
           <button id="team-share" type="button" ${sharable.length ? '' : 'disabled'}>Compartir este proyecto</button>
         </div>
-        <p class="team-msg lib-msg"></p>
-      </div>
-      <div class="team-card">
-        <h3>Equipos</h3>
-        <p class="lib-hint">Toda persona invitada está en el equipo <b>General</b> (${members.length} miembro(s)). Crea equipos específicos para compartir proyectos o elementos de la biblioteca solo con algunos.</p>
-        ${groups}
-        <div class="team-row"><input id="team-group-name" type="text" placeholder="Nombre del equipo nuevo (p. ej. Backend)" maxlength="40"><button id="team-group-add" type="button">Crear equipo</button></div>
         <p class="team-msg lib-msg"></p>
       </div>
       <div class="team-card">
@@ -442,21 +538,6 @@
       const p = await api('POST', '/share-tag', { tag: $('#team-share-tag').value });
       await openProject(p.id, `Proyecto «${p.name}» compartido con ${p.repos.length} repo(s). Elige abajo quién lo ve.`);
     }));
-    $('#team-group-add').addEventListener('click', (e) => busy(e.target, async () => {
-      const g = await api('POST', '/groups', { name: $('#team-group-name').value, members: [] });
-      await render(`Equipo «${g.name}» creado. Marca sus miembros.`);
-    }));
-    box.querySelectorAll('.team-group-cb').forEach((cb) => cb.addEventListener('change', () => busy(cb, async () => {
-      const g = a.groups.find((x) => x.id === Number(cb.dataset.group));
-      const members = [...box.querySelectorAll(`.team-group-cb[data-group="${g.id}"]:checked`)].map((x) => Number(x.value));
-      await api('POST', '/groups', { id: g.id, name: g.name, members });
-      g.members = members;
-    })));
-    box.querySelectorAll('.team-del-group').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
-      if (!armed(`grp${b.dataset.id}`, b, '¿Seguro? Sus miembros siguen en General')) return;
-      await api('DELETE', `/groups/${b.dataset.id}`);
-      await render();
-    })));
     $('#team-invite').addEventListener('click', (e) => busy(e.target, async () => {
       state.lastInvite = await api('POST', '/invites', {
         note: $('#team-note').value, role: $('#team-role').value, days: Number($('#team-days').value), uses: Number($('#team-uses').value),
@@ -626,12 +707,21 @@
         await render();
       });
     }));
-    $('#pa-delete').addEventListener('click', (e) => busy(e.target, async () => {
-      if (!armed(`proj${p.id}`, e.target, '¿Seguro? Borra también sus hechos, notas y carpetas en el hub')) return;
-      await api('DELETE', `/projects/${p.id}`);
-      state.view = null;
-      await render('Proyecto eliminado del equipo.');
-    }));
+    $('#pa-delete').addEventListener('click', (e) => {
+      e.target.hidden = true;
+      window.confirmByName({
+        after: e.target,
+        name: p.name,
+        action: 'Eliminar del equipo',
+        message: `Se borra «${p.name}» del equipo para todos, con sus hechos, notas, documentos y carpetas compartidas en el hub. No se puede deshacer. Los proyectos y la memoria local de cada PC se quedan.`,
+        onCancel: () => { e.target.hidden = false; },
+        onConfirm: async () => {
+          await api('DELETE', `/projects/${p.id}`);
+          state.view = null;
+          await render('Proyecto eliminado del equipo.');
+        },
+      });
+    });
   }
 
   // --- Ciclo --------------------------------------------------------------------------------------------
@@ -640,11 +730,12 @@
     const t = await api('GET');
     state.armed = null;
     if (!t.connected) { state.view = null; renderDisconnected(); return; }
-    const [guide, admin, tags, tools] = await Promise.all([
+    const [guide, admin, tags, tools, dir] = await Promise.all([
       api('GET', '/guide'),
       t.role === 'admin' ? api('GET', '/admin').catch((e) => ({ error: e.message })) : null,
       t.role === 'admin' && !(state.view && state.view.project) ? fetch('/api/tags').then((r) => r.json()).then((d) => d.tags) : [],
       api('GET', '/code-tools').catch(() => null),
+      state.view && state.view.project ? null : api('GET', '/directory').catch((e) => ({ error: e.message })),
     ]);
     state.tools = tools;
     const a = admin && !admin.error ? admin : null;
@@ -662,9 +753,10 @@
     const recovery = state.recoveryCode ? `<div class="team-card highlight"><h3>Guarda tu nuevo código de recuperación</h3>
       <p class="lib-hint">El anterior ya no sirve. Guárdalo fuera de este PC (gestor de contraseñas o papel): no se vuelve a mostrar.</p>${copyable('team-recovery', state.recoveryCode)}</div>` : '';
     box.innerHTML = `
-      <div class="team-head"><h2>${ic('users')} Equipo · ${esc(t.hubName)}</h2>
+      <div class="team-head"><h2>${ic('users')} Equipos · ${esc(t.hubName)}</h2>
       <p class="lib-hint">Eres <b>${esc(t.name)}</b> (${esc(t.roleLabel)}) · <code>${esc(t.hub)}</code></p></div>
       ${recovery}
+      ${dir && !dir.error ? teamsCard(dir, a, t.role === 'admin') : `<div class="team-card"><h3>Equipos</h3><p class="lib-msg bad">No se pudieron cargar los equipos: ${esc((dir && dir.error) || 'sin respuesta')}</p></div>`}
       ${syncCard(t)}
       ${guideCard(guide, t)}
       ${admin && admin.error ? `<p class="lib-msg bad">No se pudo cargar la administración: ${esc(admin.error)}</p>` : ''}
@@ -676,6 +768,7 @@
     teamTabs();
     wireCommon();
     if (a) wireAdmin({ ...a, userId: t.userId });
+    if (dir && !dir.error) wireTeams(dir);
     if (note) msg(box.querySelector('.team-card:not([hidden])'), note, 'good');
     return null;
   }
@@ -695,7 +788,7 @@
     return `${acct ? `<div class="team-card ${acct.hasPassword ? '' : 'highlight'}">
         <h3>Tu usuario y contraseña</h3>
         ${acct.hasPassword
-    ? `<p class="lib-hint">Entras desde otros PCs con <b>${esc(acct.username)}</b> y tu contraseña (Equipo → Ya tengo usuario). Para cambiarla escribe la actual.</p>
+    ? `<p class="lib-hint">Entras desde otros PCs con <b>${esc(acct.username)}</b> y tu contraseña (Equipos → Ya tengo usuario). Para cambiarla escribe la actual.</p>
         <div class="team-acct"><label>Usuario<input id="acct-user" type="text" value="${esc(acct.username)}" autocomplete="username" spellcheck="false"></label>
         <label>Contraseña actual<input id="acct-cur" type="password" autocomplete="current-password"></label>
         <label>Contraseña nueva<input id="acct-pass" type="password" autocomplete="new-password"></label>
@@ -721,7 +814,7 @@
   async function renderAccount(note) {
     let t;
     try { t = await api('GET', ''); } catch (e) { abox.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; return; }
-    if (!t.connected) { abox.innerHTML = '<p class="lib-hint">Este PC no está conectado a un equipo. Únete o entra con tu usuario en la pestaña Equipo.</p>'; return; }
+    if (!t.connected) { abox.innerHTML = '<p class="lib-hint">Este PC no está conectado a un equipo. Únete o entra con tu usuario en la pestaña Equipos.</p>'; return; }
     const [devices, acct] = await Promise.all([api('GET', '/devices').catch(() => []), api('GET', '/account').catch(() => null)]);
     abox.innerHTML = `<div class="team-head"><h2>${ic('circle-user')} Mi cuenta</h2>
       <p class="lib-hint"><b>${esc(t.name)}</b> (${esc(t.roleLabel)}) en el equipo «${esc(t.hubName)}» · <code>${esc(t.hub)}</code></p></div>
@@ -778,15 +871,15 @@
   // Pestañas internas, como en la página de un proyecto. Cada tarjeta va a la suya
   // según su título; solo se muestran las pestañas que tienen algo.
   const TTABS = [
-    ['general', 'Sincronizar', 'refresh-cw'], ['projects', 'Proyectos', 'folder'], ['members', 'Miembros', 'users'],
+    ['teams', 'Equipos', 'users'], ['members', 'Miembros', 'circle-user'], ['projects', 'Proyectos', 'folder'], ['general', 'Sincronizar', 'refresh-cw'],
     ['news', 'Novedades', 'bell'], ['reports', 'Reportes', 'activity'], ['settings', 'Ajustes', 'settings'],
   ];
   const BY_TITLE = [
     [/^(Sincronizar|Guarda tu nuevo código)/, 'general'], [/^(Tus proyectos|Proyectos del equipo)/, 'projects'],
-    [/^(Usuarios|Equipos|Invitar)/, 'members'], [/^Novedades/, 'news'], [/^Reportes/, 'reports'],
+    [/^Equipos/, 'teams'], [/^(Usuarios|Invitar)/, 'members'], [/^Novedades/, 'news'], [/^Reportes/, 'reports'],
     [/^(Usar tu usuario|Tu usuario y contraseña)/, 'pcs'], [/^Respaldo/, 'settings'],
   ];
-  state.ttab = 'general';
+  state.ttab = 'teams';
   function teamTabs() {
     const parts = [...box.children].filter((el) => !el.matches('h2') && !el.matches('.team-head'));
     for (const el of parts) {
@@ -796,7 +889,7 @@
       el.dataset.ttab = hit ? hit[1] : 'general';
     }
     const has = new Set(parts.map((el) => el.dataset.ttab));
-    if (!has.has(state.ttab)) state.ttab = 'general';
+    if (!has.has(state.ttab)) state.ttab = TTABS.map(([k]) => k).find((k) => has.has(k)) || 'general';
     const news = box.querySelector('.team-card[data-ttab="news"] .lib-chip.pending');
     const bar = document.createElement('div');
     bar.className = 'ptabs team-tabs';
