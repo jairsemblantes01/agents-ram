@@ -502,7 +502,7 @@ main { padding: 16px 24px 60px; max-width: 900px; margin: 0 auto; }
 .proj-muted { color: var(--muted); font-size: 11.5px; }
 .proj-back { align-self: flex-start; background: none !important; border: 0 !important; color: var(--muted) !important; padding: 0 !important; }
 .proj-back:hover { color: var(--text) !important; }
-@media (max-width: 760px) {
+@media (max-width: 1023px) {
   .proj-row { flex-direction: column; align-items: flex-start; }
   .proj-side { flex-wrap: wrap; }
 }
@@ -1021,3 +1021,27 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .tg-new input { flex: 0 1 280px; }
 .tg-rename-row input { flex: 1; min-width: 140px; }
 @media (max-width: 720px) { .tg-grid { grid-template-columns: 1fr; } .tg-pres { max-width: 50%; } }
+
+/* Navegación en pantallas estrechas (SPEC-001). En escritorio el contenedor
+   no existe a efectos de maquetación: las pestañas siguen siendo hijas flex de .tabs. */
+.tabs-scroll { display: contents; }
+@media (max-width: 1023px) {
+  .tabs-scroll {
+    display: flex; gap: 4px; align-items: flex-end;
+    flex: 1 1 auto; min-width: 0;
+    overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: thin; overscroll-behavior-x: contain;
+    scroll-padding-inline: 8px;
+  }
+  .tabs-scroll .tab { flex: 0 0 auto; white-space: nowrap; }
+  .tabs-scroll .tab:focus-visible { outline-offset: -2px; }
+  .bell-btn, .tabs-more { flex: 0 0 auto; }
+}
+@media (max-width: 480px) {
+  .tabs { padding-left: 12px; padding-right: 12px; }
+  .bell-panel { right: 12px; }
+  .proj-hidden { min-width: 0; max-width: 100%; }
+  .proj-hidden summary { width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .controls { flex-wrap: wrap; min-width: 0; justify-content: flex-start; }
+  #project-select, #source-select, #search-input { max-width: 100%; }
+}
