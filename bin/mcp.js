@@ -9,6 +9,7 @@ const { branchInfo, branchLabel } = require('../lib/repos');
 const { embed } = require('../lib/embeddings');
 const { stripPrivate, truncateMiddle, dedupeSimilar } = require('../lib/summarize');
 const { env } = require('../lib/paths');
+const delegation = require('../lib/delegate');
 
 const PROTOCOL_VERSION = '2025-06-18';
 const DEFAULT_LIMIT = 8;
@@ -18,6 +19,23 @@ const LINE_MAX_CHARS = 400;
 const EMBED_TIMEOUT_MS = 3000;
 
 const TOOLS = [
+  {
+    name: 'agent_delegate',
+    description: 'Delega una tarea a otro agente de otro cliente y devuelve su respuesta: "cursor" (Grok de Cursor por defecto) o "claude" (Claude Code, Sonnet por defecto). Úsala para que otro modelo lea o escriba archivos mientras tú (el líder) decides y verificas, o para preguntarle algo al agente del otro cliente. mode "read" (por defecto) no cambia nada; "write" edita archivos en la carpeta del proyecto. Con "role" el delegado sigue las instrucciones de ese subagente (p. ej. software-developer). Con "session_id" sigues la misma conversación. El intercambio queda en la memoria compartida. Quien recibe una delegación no puede delegar otra vez. Las tareas de escritura pueden tardar minutos.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', enum: ['cursor', 'claude'], description: 'A quién: cursor (Grok u otro modelo de Cursor) o claude (Claude Code).' },
+        task: { type: 'string', description: 'La tarea, autocontenida: objetivo, archivos o alcance, criterios y qué debe devolver.' },
+        mode: { type: 'string', enum: ['read', 'write'], description: 'read (por defecto): solo lee. write: puede editar archivos del proyecto (nunca commit, push ni despliegue).' },
+        role: { type: 'string', description: 'Subagente cuyas instrucciones sigue: software-analyst, software-architect, software-developer, code-reviewer o software-qa.' },
+        model: { type: 'string', description: 'Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Por defecto cursor-grok-4.6-high / sonnet.' },
+        session_id: { type: 'string', description: 'Para continuar una conversación anterior con ese agente (el session_id que devolvió).' },
+        project: { type: 'string', description: 'Carpeta del proyecto donde trabaja. Por defecto, la carpeta de trabajo actual.' },
+      },
+      required: ['to', 'task'],
+    },
+  },
   {
     name: 'memory_search',
     description: 'Busca en la memoria persistente compartida (sesiones pasadas de Claude Code, Codex y Cursor) por palabras clave y por significado. Úsala antes de preguntar al usuario algo que pudo decidirse antes: decisiones, configuraciones, errores ya resueltos.',
@@ -106,6 +124,17 @@ function byBranch(rows, branch, project) {
 }
 
 const handlers = {
+  async agent_delegate({ to, task, mode, role, model, session_id, project }) {
+    const from = { claude: 'Claude Code', cursor: 'Cursor', codex: 'Codex' }[state.source] || state.source;
+    const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), from });
+    return [
+      `${to === 'cursor' ? 'Cursor' : 'Claude Code'} · ${r.model} · ${r.mode === 'write' ? 'escritura' : 'lectura'} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? ` · session_id ${r.sessionId}` : ''}`,
+      r.mode === 'write' ? 'Verifica lo que dice antes de darlo por hecho (git diff, pruebas).' : '',
+      '',
+      r.text || '(sin respuesta)',
+    ].filter((x, i) => x || i === 2).join('\n');
+  },
+
   async memory_search({ query, project, all_projects, branch, limit }) {
     if (!query || !String(query).trim()) throw new Error('query vacío');
     const project_path = all_projects ? null : (project || process.cwd());
@@ -151,7 +180,7 @@ async function handle(msg) {
         protocolVersion: params.protocolVersion || PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: { name: 'agents-ram', version: require('../package.json').version },
-        instructions: 'Memoria local compartida entre Claude Code, Codex y Cursor. Consulta memory_recent al empezar y memory_search antes de pedir al usuario contexto que pudo darse en otra sesión.',
+        instructions: 'Memoria local compartida entre Claude Code, Codex y Cursor. Consulta memory_recent al empezar y memory_search antes de pedir al usuario contexto que pudo darse en otra sesión. Con agent_delegate pides trabajo o una respuesta al agente del otro cliente (Cursor/Grok o Claude Code).',
       };
     }
     case 'ping':

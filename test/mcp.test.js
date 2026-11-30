@@ -52,7 +52,7 @@ test('mcp: initialize, tools/list, guardar y encontrar una nota con su cliente d
     s.notify('notifications/initialized');
 
     const { result } = await s.request('tools/list', {});
-    assert.deepStrictEqual(result.tools.map((t) => t.name).sort(), ['memory_recent', 'memory_save', 'memory_search']);
+    assert.deepStrictEqual(result.tools.map((t) => t.name).sort(), ['agent_delegate', 'memory_recent', 'memory_save', 'memory_search']);
 
     const saved = await s.call('memory_save', { text: 'Decidimos usar Postgres con migraciones de Prisma', project: PROJECT });
     assert.match(saved.content[0].text, /Guardado/);
