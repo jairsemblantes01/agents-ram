@@ -519,7 +519,7 @@
         <ul>${f.list.map((x) => `<li><code>${esc(x.path)}</code> <span class="proj-muted">${fmtSize(x.size)} · ${esc(when(x.updated_at))}</span></li>`).join('') || '<li class="lib-none">Vacía</li>'}</ul>
       </details>`;
     }).join('') || '<p class="lib-hint">Ninguna carpeta compartida.</p>';
-    const notes = d.notes.map((n) => `<li data-search="${esc(`${n.text} ${n.author}`.toLowerCase())}"><span class="lib-tag">${n.kind === 'fact' ? 'hecho' : 'nota'}</span> <span class="proj-muted">${esc(n.author)} · ${esc(when(n.created_at))}</span><div>${esc(n.text)}</div></li>`).join('');
+    const notes = d.notes.map((n) => `<li data-search="${esc(`${n.text} ${n.author}`.toLowerCase())}"><span class="lib-tag">${n.kind === 'fact' ? 'hecho' : 'nota'}</span> <span class="proj-muted">${esc(n.author)} · ${esc(when(n.created_at))}${n.branch ? ` · rama ${esc(n.branch)}${n.base_branch ? ` ← ${esc(n.base_branch)}` : ''}` : ''}</span><div>${esc(n.text)}</div></li>`).join('');
     const members = a ? a.users.filter((u) => u.role !== 'admin' && !u.revoked) : [];
     const access = isAdmin && a ? `<div class="team-card">
         <h3>Quién lo ve</h3>

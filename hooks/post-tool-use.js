@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 require('../lib/node-check').requireNode({ hook: true });
-const { openDb, addObservation, addEmbedding, shouldEmbed } = require('../lib/db');
+const path = require('path');
+const { openDb, addObservation, addEmbedding, shouldEmbed, noteDocBranch } = require('../lib/db');
 const { embed } = require('../lib/embeddings');
 const { summarizeToolUse } = require('../lib/summarize');
 const { beat } = require('../lib/presence');
@@ -17,10 +18,16 @@ safeRun(async () => {
   beat({ client: CLIENT, cwd: cwd }); // presencia en el equipo (si hay)
   if (!tool_name) return;
 
+  const db = openDb();
+  // Documento de los agentes (.ai/*.md) escrito o editado: se anota su rama.
+  const file = tool_input && (tool_input.file_path || tool_input.path || tool_input.notebook_path);
+  if (file && /(^|[\\/])\.ai[\\/].+\.md$/i.test(String(file)) && /write|edit|create|patch/i.test(tool_name)) {
+    try { noteDocBranch(db, path.resolve(cwd || process.cwd(), String(file))); } catch { /* nunca rompe la sesión */ }
+  }
+
   const summary = summarizeToolUse(tool_name, tool_input || {});
   if (!summary) return;
 
-  const db = openDb();
   const id = addObservation(db, {
     session_id: session_id || 'unknown',
     project_path: cwd || process.cwd(),

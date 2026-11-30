@@ -5,6 +5,7 @@
 require('../lib/node-check').requireNode();
 const readline = require('readline');
 const { openDb, addObservation, addEmbedding, hybridSearch, recentMeaningful } = require('../lib/db');
+const { branchInfo, branchLabel } = require('../lib/repos');
 const { embed } = require('../lib/embeddings');
 const { stripPrivate, truncateMiddle, dedupeSimilar } = require('../lib/summarize');
 const { env } = require('../lib/paths');
@@ -26,6 +27,7 @@ const TOOLS = [
         query: { type: 'string', description: 'Qué buscar, en lenguaje natural.' },
         project: { type: 'string', description: 'Ruta absoluta del proyecto. Por defecto, la carpeta de trabajo actual.' },
         all_projects: { type: 'boolean', description: 'true para buscar en todos los proyectos.' },
+        branch: { type: 'string', description: 'Solo hechos y notas guardados en esta rama de git ("actual" = la rama de la carpeta de trabajo). Sin él, todas las ramas.' },
         limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT },
       },
       required: ['query'],
@@ -38,6 +40,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         project: { type: 'string', description: 'Ruta absoluta del proyecto. Por defecto, la carpeta de trabajo actual.' },
+        branch: { type: 'string', description: 'Solo hechos y notas guardados en esta rama de git ("actual" = la rama de la carpeta de trabajo). Sin él, todas las ramas.' },
         limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT },
       },
     },
@@ -85,23 +88,36 @@ function formatRows(rows, { showProject = false } = {}) {
   return rows.map((r) => {
     const where = showProject ? ` ${r.project_path}` : '';
     const flat = r.summary.replace(/\s+/g, ' ');
-    return `- [${r.created_at}] (${r.kind}, ${r.source || 'claude'})${where} ${truncateMiddle(flat, LINE_MAX_CHARS)}`;
+    const branch = r.branch ? `, ${branchLabel(r.branch, r.base_branch)}` : '';
+    return `- [${r.created_at}] (${r.kind}, ${r.source || 'claude'}${branch})${where} ${truncateMiddle(flat, LINE_MAX_CHARS)}`;
   }).join('\n');
 }
 
+// Filtro por rama: «actual» es la rama de la carpeta del proyecto.
+function byBranch(rows, branch, project) {
+  if (!branch) return rows;
+  let name = String(branch).trim();
+  if (/^(actual|current)$/i.test(name)) {
+    const info = branchInfo(project || process.cwd());
+    if (!info) return rows;
+    name = info.branch;
+  }
+  return rows.filter((r) => r.branch === name);
+}
+
 const handlers = {
-  async memory_search({ query, project, all_projects, limit }) {
+  async memory_search({ query, project, all_projects, branch, limit }) {
     if (!query || !String(query).trim()) throw new Error('query vacío');
     const project_path = all_projects ? null : (project || process.cwd());
     const n = clampLimit(limit);
-    const rows = dedupeSimilar(await hybridSearch(db(), { query: String(query), project_path, limit: n * 2 })).slice(0, n);
+    const rows = byBranch(dedupeSimilar(await hybridSearch(db(), { query: String(query), project_path, limit: n * (branch ? 6 : 2) })), branch, project).slice(0, n);
     if (rows.length === 0) return 'Sin resultados en la memoria.';
     return formatRows(rows, { showProject: !project_path });
   },
 
-  async memory_recent({ project, limit }) {
+  async memory_recent({ project, branch, limit }) {
     const n = clampLimit(limit);
-    const rows = dedupeSimilar(recentMeaningful(db(), { project_path: project || process.cwd(), limit: n * 3 })).slice(0, n);
+    const rows = byBranch(dedupeSimilar(recentMeaningful(db(), { project_path: project || process.cwd(), limit: n * (branch ? 10 : 3) })), branch, project).slice(0, n);
     if (rows.length === 0) return 'No hay memoria para este proyecto todavía.';
     return [
       'Notas sin verificar, de la más reciente a la más antigua; el estado real pudo cambiar desde entonces.',
@@ -121,7 +137,8 @@ const handlers = {
       source: state.source,
     });
     addEmbedding(db(), id, await embed(summary, { timeoutMs: EMBED_TIMEOUT_MS }));
-    return `Guardado (#${id}).`;
+    const row = db().prepare('SELECT branch, base_branch FROM observations WHERE id = ?').get(id);
+    return `Guardado (#${id}${row && row.branch ? `, ${branchLabel(row.branch, row.base_branch)}` : ''}).`;
   },
 };
 

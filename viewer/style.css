@@ -965,3 +965,15 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .lib-list .side-left .lib-msg { flex-basis: 100%; font-size: 11px; }
 #tag-list > li.side-left { flex-direction: row; align-items: center; }
 #tag-list .side-roots code { border: 0; background: none; padding: 0; border-radius: 0; }
+
+/* Rama de git de hechos, notas y documentos */
+.item-branch, .branch-chip {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--fact) 45%, transparent); color: var(--fact); font-size: 11px; font-weight: 500; white-space: nowrap;
+}
+.branch-chip { margin-left: 0; }
+.item-branch .ic, .branch-chip .ic { width: 12px; height: 12px; margin: 0; }
+.branch-from { color: var(--muted); }
+.doc-branches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; margin: -4px 0 8px; }
+.doc-file .doc-branch { margin-left: 6px; font-size: 10.5px; color: var(--fact); opacity: .85; }
+.item-branch { text-transform: none; letter-spacing: normal; }

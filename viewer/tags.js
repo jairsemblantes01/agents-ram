@@ -95,6 +95,17 @@
     window.AgentsApp?.reloadProjects();
   }
 
+  // Rama de git de un documento: la de este PC y, si es del equipo, con la que se subió.
+  const branchChip = (b, base, label) => `<span class="branch-chip" title="${esc(label)}">${ic('git-branch')} ${esc(b)}${base ? ` <span class="branch-from">← ${esc(base)}</span>` : ''}</span>`;
+  function branchRow(doc) {
+    const parts = [];
+    if (doc.branch) parts.push(`<span class="proj-muted">Guardado en</span> ${branchChip(doc.branch, doc.baseBranch, 'Rama donde se guardó en este PC (y de cuál partió)')}`);
+    if (doc.team && doc.team.branch && (doc.team.branch !== doc.branch || doc.team.baseBranch !== doc.baseBranch)) {
+      parts.push(`<span class="proj-muted">En el equipo${doc.team.updatedBy ? ` (${esc(doc.team.updatedBy)})` : ''}:</span> ${branchChip(doc.team.branch, doc.team.baseBranch, 'Rama con la que se subió la versión del equipo')}`);
+    }
+    return parts.length ? `<div class="doc-branches">${parts.join(' ')}</div>` : '';
+  }
+
   // --- Barra lateral ------------------------------------------------------------------
 
   function renderList() {
@@ -244,7 +255,8 @@
       + node.files.map((f) => {
         const [icon, tip] = DOC_STATUS[f.status] || ['', f.status];
         const active = state.doc && state.doc.tag === tag && state.doc.key === f.key;
-        return `<li><button type="button" class="doc-file ${active ? 'on' : ''} st-${f.status}" data-key="${esc(f.key)}" title="${esc(tip)}">${icon ? `<span class="doc-st">${icon}</span>` : ''}${ic('file-text')} ${esc(f.name)}</button></li>`;
+        const br = f.branch ? ` · rama ${f.branch}${f.baseBranch ? ` ← ${f.baseBranch}` : ''}` : '';
+        return `<li><button type="button" class="doc-file ${active ? 'on' : ''} st-${f.status}" data-key="${esc(f.key)}" title="${esc(tip + br)}">${icon ? `<span class="doc-st">${icon}</span>` : ''}${ic('file-text')} ${esc(f.name)}${f.branch ? `<span class="doc-branch">${esc(f.branch)}</span>` : ''}</button></li>`;
       }).join('');
     const canSync = !!data.projectId && (data.share ? data.share.docs || data.role === 'admin' : true);
     body.innerHTML = `<div class="doc-tree-actions">
@@ -327,6 +339,7 @@
         <button type="button" data-dmode="edit" class="${state.doc.mode === 'edit' ? 'on' : ''}">Editar</button>
         <span class="lib-modes-hint">${esc(short(doc.abs))}</span>
       </div>
+      ${branchRow(doc)}
       <textarea id="doc-body" spellcheck="false" ${state.doc.mode === 'edit' ? '' : 'hidden'} ${doc.canEdit ? '' : 'readonly'}>${esc(doc.content)}</textarea>
       <article id="doc-preview" class="lib-preview md" ${state.doc.mode === 'view' ? '' : 'hidden'}>${window.MiniMarkdown.render(doc.content) || '<p class="md-empty">Vacío</p>'}</article>
       <div class="lib-buttons">
@@ -845,6 +858,10 @@
     leave.hidden = !leave.dataset.mode;
     leave.classList.remove('armed');
     leave.querySelector('span').textContent = member ? 'Salir del proyecto' : 'Quitar proyecto';
+    const del = $('#tag-team-delete');
+    del.hidden = !(tp && !member);
+    del.classList.remove('armed');
+    del.querySelector('span').textContent = 'Eliminar del equipo';
     leave.title = member
       ? 'Deja de recibirlo en este PC. No se borra nada: su memoria y sus carpetas se quedan, y puedes volver a unirte.'
       : 'Deshace el proyecto: las carpetas y su memoria no se borran, pero dejan de compartirla.';
@@ -862,6 +879,7 @@
     $('#tag-rename-ok').hidden = !on;
     $('#tag-rename-cancel').hidden = !on;
     $('#tag-leave').hidden = on || !$('#tag-leave').dataset.mode;
+    $('#tag-team-delete').hidden = on || !(teamProj(state.current) && !isMember());
     input.readOnly = !on && state.current !== null;
     input.classList.toggle('editing', on);
     if (on) { input.focus(); input.select(); }
@@ -900,6 +918,27 @@
       state.current = null;
       await refresh();
       showAll();
+    } catch (e) { headMsg(e.message, 'bad'); } finally { b.disabled = false; }
+  }
+
+  // Administrador: borrar el proyecto en el hub. El proyecto local se queda.
+  async function deleteFromTeam() {
+    const b = $('#tag-team-delete');
+    const tp = teamProj(state.current);
+    if (!tp) return;
+    if (!b.classList.contains('armed')) {
+      b.classList.add('armed');
+      b.querySelector('span').textContent = '¿Seguro? Clic otra vez';
+      headMsg(`Se borra «${tp.name}» del equipo con sus hechos, notas y carpetas compartidas en el hub. No se puede deshacer. Tu proyecto local y su memoria se quedan.`, 'bad');
+      return;
+    }
+    b.disabled = true;
+    try {
+      await api('DELETE', `/api/team/projects/${tp.id}`);
+      await api('POST', '/api/team/sync', {}).catch(() => null);
+      const name = state.current;
+      await refresh();
+      if (state.tags.some((x) => x.tag === name)) { show(name, state.tags.find((x) => x.tag === name).roots); headMsg('Eliminado del equipo. El proyecto sigue en este PC: «Quitar proyecto» lo deshace aquí.', 'good'); } else showAll();
     } catch (e) { headMsg(e.message, 'bad'); } finally { b.disabled = false; }
   }
 
@@ -1482,6 +1521,7 @@
   $('#tag-rename-ok').addEventListener('click', saveName);
   $('#tag-rename-cancel').addEventListener('click', () => { $('#tag-name').value = state.current; renaming(false); });
   $('#tag-leave').addEventListener('click', leaveOrRemove);
+  $('#tag-team-delete').addEventListener('click', deleteFromTeam);
   $('#tag-root-add').addEventListener('click', () => addRoot($('#tag-root-input').value));
   const input = $('#tag-root-input');
   input.addEventListener('input', renderSuggest);

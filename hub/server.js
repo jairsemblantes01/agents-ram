@@ -171,6 +171,9 @@ db.exec(`
 `);
 
 // Bases creadas por una versión anterior: se agregan las columnas nuevas.
+// Nombre de rama de git que llega de un cliente: texto corto y sin caracteres raros.
+const cleanBranch = (b) => (typeof b === 'string' && /^[\w./@+-]{1,200}$/.test(b) ? b : null);
+
 function addColumn(table, column, definition) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
@@ -310,6 +313,13 @@ db.exec(`
   );
 `);
 addColumn('notes', 'device', 'TEXT');
+// Rama de git donde se guardó cada hecho, nota o documento, y de qué rama partió.
+addColumn('notes', 'branch', 'TEXT');
+addColumn('notes', 'base_branch', 'TEXT');
+addColumn('project_docs', 'branch', 'TEXT');
+addColumn('project_docs', 'base_branch', 'TEXT');
+addColumn('project_docs_history', 'branch', 'TEXT');
+addColumn('project_docs_history', 'base_branch', 'TEXT');
 // Usuario y contraseña (opcionales): cada persona los crea después de entrar por
 // primera vez con un enlace. Solo se guarda el hash (scrypt con sal).
 addColumn('users', 'username', 'TEXT');
@@ -913,7 +923,7 @@ async function route(req, res) {
     if ((changes.length || notes.length) && user.role === 'viewer') throw fail(403, 'Los lectores no pueden subir cambios');
     db.transaction(() => {
       for (const c of changes.slice(0, 500)) results.items.push(applyItem(user, c));
-      const ins = db.prepare('INSERT OR IGNORE INTO notes (project_id, kind, text, repo, author_id, client_key, created_at, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      const ins = db.prepare('INSERT OR IGNORE INTO notes (project_id, kind, text, repo, author_id, client_key, created_at, device, branch, base_branch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
       // Con varios PCs, la clave incluye el PC: los números locales se repiten entre PCs.
       const device = typeof body.device === 'string' && /^[a-z0-9]{6,32}$/.test(body.device) ? body.device : null;
       const perProject = new Map();
@@ -926,7 +936,7 @@ async function route(req, res) {
         const pid = Number(n.projectId);
         if (!visible.has(pid) || !KIND_SETTING[n.kind] || typeof n.text !== 'string' || !n.text.trim()) { results.notes.push({ localId: n.localId, status: 'rejected' }); continue; }
         if (!allowed(pid).includes(n.kind)) { results.notes.push({ localId: n.localId, status: 'disabled' }); continue; }
-        const r = ins.run(pid, n.kind, n.text.slice(0, 4000), typeof n.repo === 'string' ? n.repo.slice(0, 200) : null, user.id, device ? `${user.id}:${device}:${String(n.localId).slice(0, 80)}` : `${user.id}:${String(n.localId).slice(0, 80)}`, String(n.createdAt || nowSql()).slice(0, 19), device);
+        const r = ins.run(pid, n.kind, n.text.slice(0, 4000), typeof n.repo === 'string' ? n.repo.slice(0, 200) : null, user.id, device ? `${user.id}:${device}:${String(n.localId).slice(0, 80)}` : `${user.id}:${String(n.localId).slice(0, 80)}`, String(n.createdAt || nowSql()).slice(0, 19), device, cleanBranch(n.branch), cleanBranch(n.baseBranch));
         results.notes.push({ localId: n.localId, status: r.changes ? 'ok' : 'duplicate' });
         if (r.changes) perProject.set(pid, (perProject.get(pid) || 0) + 1);
       }
@@ -954,7 +964,7 @@ async function route(req, res) {
       // Solo los tipos que el proyecto comparte ahora (el cursor avanza igual: lo
       // desactivado no se reenvía si se vuelve a activar… salvo que el cliente reinicie su cursor).
       const kinds = kindsAllowed(parseShare(db.prepare('SELECT share FROM projects WHERE id = ?').get(pid).share));
-      const rows = kinds.length ? db.prepare(`SELECT n.id, n.project_id, n.kind, n.text, n.repo, n.created_at, n.author_id, n.device, u.name AS author
+      const rows = kinds.length ? db.prepare(`SELECT n.id, n.project_id, n.kind, n.text, n.repo, n.created_at, n.author_id, n.device, n.branch, n.base_branch, u.name AS author
         FROM notes n JOIN users u ON u.id = n.author_id WHERE n.project_id = ? AND n.id > ? AND n.kind IN (${kinds.map(() => '?').join(',')}) ORDER BY n.id LIMIT 2000`).all(pid, since, ...kinds) : [];
       newNotes.push(...rows);
       nextCursors[pid] = rows.length ? rows[rows.length - 1].id : since;
@@ -1173,11 +1183,11 @@ async function route(req, res) {
     const share = parseShare(db.prepare('SELECT share FROM projects WHERE id = ?').get(pid).share);
     if (!share.docs && user.role !== 'admin') return send(res, 403, { error: 'Este proyecto no comparte documentos' });
     if (!docsRoute[2] && m === 'GET') {
-      return send(res, 200, db.prepare(`SELECT d.path, d.hash, d.size, d.version, d.deleted, d.updated_at, u.name AS updated_by
+      return send(res, 200, db.prepare(`SELECT d.path, d.hash, d.size, d.version, d.deleted, d.updated_at, d.branch, d.base_branch, u.name AS updated_by
         FROM project_docs d LEFT JOIN users u ON u.id = d.updated_by WHERE d.project_id = ? ORDER BY d.path`).all(pid).map((r) => ({ ...r, deleted: !!r.deleted })));
     }
     if (docsRoute[2] === 'file' && m === 'GET') {
-      const row = db.prepare('SELECT path, content, hash, version, deleted FROM project_docs WHERE project_id = ? AND path = ?').get(pid, url.searchParams.get('path') || '');
+      const row = db.prepare('SELECT path, content, hash, version, deleted, branch, base_branch FROM project_docs WHERE project_id = ? AND path = ?').get(pid, url.searchParams.get('path') || '');
       return row ? send(res, 200, { ...row, deleted: !!row.deleted }) : send(res, 404, { error: 'No existe ese documento' });
     }
     if (!docsRoute[2] && m === 'POST') {
@@ -1200,11 +1210,13 @@ async function route(req, res) {
           if (Buffer.byteLength(content) > MAX_DOC_BYTES) { results.push({ path: docPath, status: 'invalid', error: 'Supera 2 MB' }); continue; }
           const hash = crypto.createHash('sha256').update(content).digest('hex');
           const version = (cur ? cur.version : 0) + 1;
-          db.prepare(`INSERT INTO project_docs (project_id, path, content, hash, size, version, deleted, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)
+          const branch = cleanBranch(c.branch);
+          const baseBranch = cleanBranch(c.baseBranch);
+          db.prepare(`INSERT INTO project_docs (project_id, path, content, hash, size, version, deleted, updated_at, updated_by, branch, base_branch) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?)
             ON CONFLICT(project_id, path) DO UPDATE SET content = excluded.content, hash = excluded.hash, size = excluded.size, version = excluded.version,
-              deleted = excluded.deleted, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-            .run(pid, docPath, content, hash, Buffer.byteLength(content), version, deleted, user.id);
-          db.prepare('INSERT INTO project_docs_history (project_id, path, version, content, deleted, updated_by) VALUES (?, ?, ?, ?, ?, ?)').run(pid, docPath, version, content, deleted, user.id);
+              deleted = excluded.deleted, updated_at = excluded.updated_at, updated_by = excluded.updated_by, branch = excluded.branch, base_branch = excluded.base_branch`)
+            .run(pid, docPath, content, hash, Buffer.byteLength(content), version, deleted, user.id, branch, baseBranch);
+          db.prepare('INSERT INTO project_docs_history (project_id, path, version, content, deleted, updated_by, branch, base_branch) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(pid, docPath, version, content, deleted, user.id, branch, baseBranch);
           results.push({ path: docPath, status: 'ok', version, hash });
         }
         const done = results.filter((r) => r.status === 'ok');
@@ -1228,7 +1240,7 @@ async function route(req, res) {
     const folders = project.folders.map((f) => ({ ...f, list: db.prepare('SELECT path, size, updated_at FROM folder_files WHERE folder_id = ? ORDER BY path').all(f.id) }));
     const kinds = kindsAllowed(project.share);
     const km = kinds.map(() => '?').join(',') || "''";
-    const notes = db.prepare(`SELECT n.id, n.kind, n.text, n.repo, n.created_at, u.name AS author FROM notes n JOIN users u ON u.id = n.author_id
+    const notes = db.prepare(`SELECT n.id, n.kind, n.text, n.repo, n.branch, n.base_branch, n.created_at, u.name AS author FROM notes n JOIN users u ON u.id = n.author_id
       WHERE n.project_id = ? AND n.kind IN (${km}) ORDER BY n.id DESC LIMIT 300`).all(pid, ...kinds);
     const byAuthor = db.prepare(`SELECT u.name AS author, COUNT(*) AS n FROM notes n JOIN users u ON u.id = n.author_id WHERE n.project_id = ? AND n.kind IN (${km}) GROUP BY u.name ORDER BY n DESC`).all(pid, ...kinds);
     const total = db.prepare(`SELECT COUNT(*) AS n FROM notes WHERE project_id = ? AND kind IN (${km})`).get(pid, ...kinds).n;

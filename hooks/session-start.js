@@ -66,11 +66,16 @@ safeRun(() => {
   // Primero los hechos destilados y notas (lo que vale la pena saber), luego
   // lo último que se pidió/respondió; solo si no hay nada, el rastro de herramientas.
   // Se leen de más para poder descartar las notas repetidas o ya superadas.
-  const facts = dedupeSimilar(projectFacts(db, { project_path: projectPath, limit: FACTS_LIMIT * 2 })).slice(0, FACTS_LIMIT);
+  // Los hechos de otras ramas del mismo repo se apartan (se cuentan al final).
+  const { branchScope, branchLabel } = require('../lib/repos');
+  const scope = branchScope(projectPath);
+  const allFacts = dedupeSimilar(projectFacts(db, { project_path: projectPath, limit: FACTS_LIMIT * 4 }));
+  const otherBranches = allFacts.filter((r) => !scope.keep(r));
+  const facts = allFacts.filter((r) => scope.keep(r)).slice(0, FACTS_LIMIT);
   const fetchLimit = RECENT_LIMIT * 3;
   let rows = recentMeaningful(db, { project_path: projectPath, limit: fetchLimit, kinds: ['session_summary', 'user_prompt'] });
   if (rows.length === 0) rows = recentObservations(db, { project_path: projectPath, limit: fetchLimit });
-  rows = dedupeSimilar(rows).slice(0, RECENT_LIMIT);
+  rows = dedupeSimilar(rows.filter((r) => scope.keep(r))).slice(0, RECENT_LIMIT);
   const teamText = teamInstructions(db, projectPath);
   if (rows.length === 0 && facts.length === 0) {
     if (teamText) emitContext('SessionStart', teamText);
@@ -78,8 +83,16 @@ safeRun(() => {
   }
 
   const factLines = facts
-    .map((r) => `- [${r.created_at.slice(0, 10)}] ${originLabel(projectPath, r.project_path)}${truncateMiddle(r.summary.replace(/\s+/g, ' '), LINE_MAX_CHARS)}`)
+    .map((r) => {
+      // La rama se indica cuando no es la actual (p. ej. un hecho guardado en develop).
+      const b = r.branch && (!scope.info || r.branch !== scope.info.branch) ? `(${branchLabel(r.branch, r.base_branch)}) ` : '';
+      return `- [${r.created_at.slice(0, 10)}] ${originLabel(projectPath, r.project_path)}${b}${truncateMiddle(r.summary.replace(/\s+/g, ' '), LINE_MAX_CHARS)}`;
+    })
     .join('\n');
+  const branchNames = [...new Set(otherBranches.map((r) => r.branch))];
+  const branchLine = scope.info
+    ? `Rama actual: ${scope.info.branch}${scope.info.base ? ` (partió de ${scope.info.base})` : ''}.${otherBranches.length ? ` Se omiten ${otherBranches.length} hecho(s)/nota(s) de otras ramas (${branchNames.slice(0, 5).join(', ')}${branchNames.length > 5 ? '…' : ''}); búscalos con memory_search y el parámetro branch si los necesitas.` : ''}`
+    : null;
 
   const lines = rows
     .reverse()
@@ -101,6 +114,7 @@ safeRun(() => {
     ...(teamText ? [teamText, ''] : []),
     'Memoria local de Agents Code para este proyecto.',
     ...(tagLine ? [tagLine] : []),
+    ...(branchLine ? [branchLine] : []),
     'Son notas sin verificar: el estado real (servidores, despliegues, archivos) pudo cambiar desde la fecha indicada. Compruébalo antes de darlo por cierto.',
     ...(facts.length ? ['', 'Hechos y notas del proyecto (los pendientes primero):', factLines] : []),
     ...(rows.length ? ['', 'Actividad reciente (de la más antigua a la más reciente):', lines] : []),

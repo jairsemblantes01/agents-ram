@@ -40,7 +40,7 @@ function renderItems(rows, { append = false } = {}) {
     li.className = `item ${r.kind}`;
     li.innerHTML = `
       <div class="item-head">
-        <span class="item-kind">${KIND_LABELS[r.kind] || r.kind}${r.tool_name ? ' · ' + escapeHtml(r.tool_name) : ''}${state.source || !r.source ? '' : `<span class="item-source">${escapeHtml(sourceLabel(r.source))}</span>`}</span>
+        <span class="item-kind">${KIND_LABELS[r.kind] || r.kind}${r.tool_name ? ' · ' + escapeHtml(r.tool_name) : ''}${state.source || !r.source ? '' : `<span class="item-source">${escapeHtml(sourceLabel(r.source))}</span>`}${r.branch ? `<span class="item-branch" title="Rama de git donde se guardó${r.base_branch ? ` (partió de ${escapeHtml(r.base_branch)})` : ''}">${window.ic ? ic('git-branch') : ''} ${escapeHtml(r.branch)}${r.base_branch ? ` ← ${escapeHtml(r.base_branch)}` : ''}</span>` : ''}</span>
         <span>${fmtTime(r.created_at)}</span>
       </div>
       <div class="item-summary">${escapeHtml(r.summary)}</div>

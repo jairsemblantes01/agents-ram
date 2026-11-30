@@ -9,7 +9,7 @@
   const subEl = document.getElementById('user-sub');
   const ROLE = { admin: 'Administrador', editor: 'Editor', viewer: 'Lector' };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=7#${id}"></use></svg>`;
+  const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#${id}"></use></svg>`;
   const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
   let status = null;
   let armed = false;
