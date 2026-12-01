@@ -444,6 +444,16 @@ const server = http.createServer(async (req, res) => {
       const tags = listTags(db);
       const within = (p, r) => p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
       const groups = new Map();
+      // Delegaciones sin padre (las de un servidor MCP antiguo, que no lo anotaba): se unen
+      // al líder del mismo proyecto (misma carpeta, una que la contenga o una de dentro)
+      // activo cuando empezaron; el que trabaja ahora y el más reciente primero.
+      const leaders = runs.filter((r) => r.role === 'líder' && r.project_path);
+      for (const r of runs) {
+        if (r.parent_key || !String(r.key).startsWith('del:') || !r.project_path) continue;
+        const cand = leaders.filter((l) => (within(r.project_path, l.project_path) || within(l.project_path, r.project_path)) && l.started_at <= r.started_at)
+          .sort((a, b) => (b.status === 'running') - (a.status === 'running') || String(b.updated_at).localeCompare(String(a.updated_at)));
+        if (cand[0]) r.parent_key = cand[0].key;
+      }
       // Cada trabajo va en el proyecto de quien lo pidió (aunque corra en un repo de dentro),
       // para que su tarjeta salga unida a la del líder.
       const byKey = new Map(runs.map((r) => [r.key, r]));
