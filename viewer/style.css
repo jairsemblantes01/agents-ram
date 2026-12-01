@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0f1115;
   --panel: #171a21;
   --border: #262b36;
@@ -1051,3 +1052,26 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
   .controls { flex-wrap: wrap; min-width: 0; justify-content: flex-start; }
   #project-select, #source-select, #search-input { max-width: 100%; }
 }
+
+/* Vistas con columna lateral (Proyectos, Biblioteca, Bóveda) en escritorio: la página
+   ocupa justo la ventana y solo el contenido central hace scroll, cuando hace falta;
+   la columna izquierda se queda fija (con su propio scroll si es muy larga). La
+   altura sale del espacio que dejan la cabecera y las pestañas, sea cual sea. */
+@media (min-width: 761px) {
+  body:has(> .view:not([hidden]) > .lib) { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  body:has(> .view:not([hidden]) > .lib) > header,
+  body:has(> .view:not([hidden]) > .lib) > .tabs { flex: none; }
+  body:has(> .view:not([hidden]) > .lib) > .view:not([hidden]) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .view > .lib { flex: 1 1 auto; min-height: 0; height: auto; }
+  .view > .lib > .lib-side { max-height: none; min-height: 0; overflow-y: auto; }
+  .view > .lib > .lib-main { min-height: 0; overflow-y: auto; }
+}
+
+/* Barras de scroll de todo el visor: delgadas y con los colores de la interfaz,
+   iguales en la página, las columnas, los paneles y los menús. */
+:root { --scroll-thumb: #2f3644; --scroll-thumb-hover: #414a5c; }
+* { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
