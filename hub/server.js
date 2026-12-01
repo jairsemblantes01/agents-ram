@@ -353,19 +353,38 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 // Tiempo real (Server-Sent Events): cada PC de administrador mantiene abierta
 // GET /api/stream y recibe al momento las novedades y los cambios de presencia.
-const streams = new Set();
-function broadcast(type, data) {
+// Cada conexión recuerda de quién es: el administrador lo recibe todo; los
+// demás, solo las novedades de los proyectos que ven (nada de presencia).
+const streams = new Map(); // res → usuario
+function broadcast(type, data, to = (u) => u.role === 'admin') {
   const chunk = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of streams) { try { res.write(chunk); } catch { streams.delete(res); } }
+  for (const [res, u] of streams) {
+    let send = false;
+    try { send = to(u); } catch { send = false; }
+    if (send) { try { res.write(chunk); } catch { streams.delete(res); } }
+  }
 }
 // Un comentario cada 25 s mantiene viva la conexión a través de proxies (Traefik, nginx).
-setInterval(() => { for (const res of streams) { try { res.write(': ping\n\n'); } catch { streams.delete(res); } } }, 25000).unref();
+setInterval(() => { for (const res of streams.keys()) { try { res.write(': ping\n\n'); } catch { streams.delete(res); } } }, 25000).unref();
+
+// ¿Ve este usuario esta novedad? El administrador, todas; los demás, solo las
+// de proyectos que ven (las del equipo en general son del administrador).
+function eventVisible(user, projectId, visible = null) {
+  if (user.role === 'admin') return true;
+  if (projectId === null || projectId === undefined) return false;
+  return (visible || visibleProjectIds(user)).includes(Number(projectId));
+}
 
 function event(userId, type, summary, projectId = null) {
   const id = db.prepare('INSERT INTO events (user_id, type, summary, project_id) VALUES (?, ?, ?, ?)').run(userId, type, summary, projectId).lastInsertRowid;
+  // Se envía después de la transacción en curso (p. ej. al guardar un proyecto, su
+  // acceso se reescribe después de anotar la novedad): así quién la ve es lo guardado.
   if (streams.size) {
-    broadcast('team-event', db.prepare(`SELECT e.id, e.at, e.type, e.summary, e.project_id, u.name AS user
-      FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.id = ?`).get(id));
+    setImmediate(() => {
+      const row = db.prepare(`SELECT e.id, e.at, e.type, e.summary, e.project_id, u.name AS user
+        FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.id = ?`).get(id);
+      if (row) broadcast('team-event', row, (u) => eventVisible(u, projectId));
+    });
   }
 }
 
@@ -1266,16 +1285,26 @@ async function route(req, res) {
     return send(res, 200, { project: { ...project, folders: project.share.files || user.role === 'admin' ? folders : [] }, notes, notesTotal: total, byAuthor, byKind, docsCount, events });
   }
 
-  // --- Solo administrador ---
-  if (user.role !== 'admin') return send(res, 403, { error: 'Solo el administrador' });
-
+  // Novedades del equipo, en tiempo real (stream) o desde un id (events). Quien
+  // no es administrador solo recibe las de los proyectos que ve.
   if (p === '/api/stream' && m === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(`retry: 5000\nevent: hello\ndata: ${JSON.stringify({ hub: hubName(), now: nowSql() })}\n\n`);
-    streams.add(res);
+    streams.set(res, user);
     req.on('close', () => streams.delete(res));
     return undefined;
   }
+
+  if (p === '/api/events' && m === 'GET') {
+    const since = Number(url.searchParams.get('since')) || 0;
+    const visible = user.role === 'admin' ? null : visibleProjectIds(user);
+    const rows = db.prepare(`SELECT e.id, e.at, e.type, e.summary, e.project_id, u.name AS user
+      FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.id > ? ORDER BY e.id DESC LIMIT ${visible ? 1000 : 200}`).all(since);
+    return send(res, 200, visible ? rows.filter((e) => eventVisible(user, e.project_id, visible)).slice(0, 200) : rows);
+  }
+
+  // --- Solo administrador ---
+  if (user.role !== 'admin') return send(res, 403, { error: 'Solo el administrador' });
 
   if (p === '/api/admin/user-items' && m === 'GET') {
     const q = (k) => url.searchParams.get(k);
@@ -1376,12 +1405,6 @@ async function route(req, res) {
     const r = db.prepare('UPDATE items SET audience = ? WHERE kind = ? AND name = ?').run(JSON.stringify(audience), aud[1], aud[2]);
     if (!r.changes) return send(res, 404, { error: 'Sincroniza primero: ese elemento todavía no está en el equipo' });
     return send(res, 200, { kind: aud[1], name: aud[2], audience });
-  }
-
-  if (p === '/api/events' && m === 'GET') {
-    const since = Number(url.searchParams.get('since')) || 0;
-    return send(res, 200, db.prepare(`SELECT e.id, e.at, e.type, e.summary, e.project_id, u.name AS user
-      FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE e.id > ? ORDER BY e.id DESC LIMIT 200`).all(since));
   }
 
   if (p === '/api/hub' && m === 'PUT') {
@@ -1510,7 +1533,7 @@ if (require.main === module) {
   // conexiones, cierra la base y sale, en vez de esperar a que lo maten.
   const shutdown = (sig) => {
     console.log(`${sig}: cerrando el hub`);
-    for (const res of streams) { try { res.end(); } catch { /* ya cerrada */ } }
+    for (const res of streams.keys()) { try { res.end(); } catch { /* ya cerrada */ } }
     streams.clear();
     server.close(() => { try { db.close(); } catch { /* ya cerrada */ } process.exit(0); });
     setTimeout(() => process.exit(0), 5000).unref();

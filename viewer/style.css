@@ -851,6 +851,10 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 /* Panel de la campanita */
 .bell-panel { position: absolute; top: 48px; right: 56px; z-index: 40; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.45); padding: 12px 14px; font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
 .bell-panel[hidden] { display: none; }
+.bell-btn.warn .bell-count { background: var(--bad, #e5534b); color: #fff; }
+.bell-missing { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-left: 3px solid var(--bad, #e5534b); border-radius: 8px; }
+.bell-missing b { display: inline-flex; align-items: center; gap: 6px; }
+.bell-clone { display: block; margin-top: 4px; padding: 4px 6px; overflow-x: auto; white-space: nowrap; font-size: 11.5px; user-select: all; }
 .bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bell-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .bell-panel li { padding: 6px 8px; border-radius: 6px; line-height: 1.4; }

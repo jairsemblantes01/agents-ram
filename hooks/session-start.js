@@ -54,6 +54,20 @@ function teamInstructions(db, projectPath) {
   } catch { return null; }
 }
 
+// Repos requeridos del proyecto del equipo que faltan en este PC: se recuerdan
+// en cada sesión hasta que se clonen (el agente se lo dice a la persona).
+function missingReposText(db, projectPath) {
+  try {
+    const team = require('../lib/team');
+    if (!team.readConfig()) return null;
+    const names = new Set(tagsFor(db, projectPath).map((t) => t.tag.toLowerCase()));
+    const miss = team.missingRepos({ db }).filter((x) => names.has(String(x.project).toLowerCase()));
+    if (!miss.length) return null;
+    return [`Aviso del equipo: al proyecto «${miss[0].project}» le falta${miss.length > 1 ? 'n' : ''} ${miss.length} repo(s) requerido(s) en este PC. Díselo a la persona al empezar y ofrece clonarlo(s); luego hay que sincronizar el equipo:`,
+      ...miss.map((x) => `- ${x.path} ← ${x.slug}: ${x.clone}`)].join('\n');
+  } catch { return null; }
+}
+
 safeRun(() => {
   const input = readStdinJson();
   live((runs) => runs.leaderEvent(openDb(), { client: CLIENT, session_id: input.session_id, cwd: input.cwd || process.cwd(), model: input.model, status: 'idle' }));
@@ -80,7 +94,7 @@ safeRun(() => {
   let rows = recentMeaningful(db, { project_path: projectPath, limit: fetchLimit, kinds: ['session_summary', 'user_prompt'] });
   if (rows.length === 0) rows = recentObservations(db, { project_path: projectPath, limit: fetchLimit });
   rows = dedupeSimilar(rows.filter((r) => scope.keep(r))).slice(0, RECENT_LIMIT);
-  const teamText = teamInstructions(db, projectPath);
+  const teamText = [teamInstructions(db, projectPath), missingReposText(db, projectPath)].filter(Boolean).join('\n\n') || null;
   if (rows.length === 0 && facts.length === 0) {
     if (teamText) emitContext('SessionStart', teamText);
     return;

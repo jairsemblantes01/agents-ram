@@ -1,6 +1,7 @@
-// Novedades del equipo para el administrador: campanita con las no vistas y un
-// aviso emergente cuando llega algo nuevo (un miembro subió un documento,
-// recuerdos, se unió…). Llega en tiempo real por /api/team/stream (Server-Sent
+// Novedades del equipo: campanita con las no vistas y un aviso emergente cuando
+// llega algo nuevo (un miembro subió un documento, recuerdos, un repo nuevo…).
+// El administrador ve todo; los demás, lo de los proyectos que ven. Arriba de
+// todo, fijo mientras dure, lo que falta clonar en este PC. Llega en tiempo real por /api/team/stream (Server-Sent
 // Events, que la vista local recibe del hub); por si se corta, también consulta
 // cada 5 minutos y al volver a la ventana.
 (() => {
@@ -9,11 +10,13 @@
   const count = document.getElementById('bell-count');
   const toasts = document.getElementById('toasts');
   let me = null;
+  let admin = false;
+  let missing = []; // repos requeridos que faltan en este PC
   let lastToast = null; // id más alto ya avisado en esta ventana
 
   function openTeam() {
     closePanel();
-    if (window.AgentsTeam) window.AgentsTeam.open('news');
+    if (window.AgentsTeam) window.AgentsTeam.open(admin ? 'news' : null);
   }
 
   // Panel desplegable de la campanita: las novedades ahí mismo, sin cambiar de pantalla.
@@ -33,13 +36,17 @@
     bell.setAttribute('aria-expanded', 'true');
     panel.innerHTML = '<p class="lib-hint">Cargando…</p>';
     try {
+      const none = { events: [] };
       const [all, unseen] = await Promise.all([
-        fetch('/api/team/events').then((r) => r.json()),
-        fetch('/api/team/events?unseen=1').then((r) => r.json()),
+        fetch('/api/team/events').then((r) => (r.ok ? r.json() : none)).catch(() => none),
+        fetch('/api/team/events?unseen=1').then((r) => (r.ok ? r.json() : none)).catch(() => none),
       ]);
+      const todo = missing.length ? `<div class="bell-missing"><b>${ic('circle-alert')} Falta en este PC</b>
+          ${missing.map((x) => `<div><code>${esc(x.project)}/${esc(x.path)}</code> ← ${esc(x.slug)}<code class="bell-clone">${esc(x.clone)}</code></div>`).join('')}
+          <span class="proj-muted">Clónalo y sincroniza. Si ya lo tienes en otra carpeta, indícala en Equipo.</span></div>` : '';
       const fresh = new Set(unseen.events.filter((e) => e.user !== me || e.type === 'join').map((e) => e.id));
       const rows = all.events.filter((e) => e.user !== me || e.type === 'join').slice(0, 20);
-      panel.innerHTML = `<div class="bell-head"><b>Novedades del equipo</b>
+      panel.innerHTML = `${todo}<div class="bell-head"><b>Novedades del equipo</b>
           ${fresh.size ? `<button type="button" class="bell-seen" data-id="${all.events[0].id}">Marcar como vistas</button>` : ''}</div>
         ${rows.length ? `<ul>${rows.map((e) => `<li class="${fresh.has(e.id) ? 'new' : ''}"><span class="proj-muted">${esc(when(e.at))}</span> ${esc(e.summary)}</li>`).join('')}</ul>` : '<p class="lib-hint">Nada todavía.</p>'}
         <button type="button" class="proj-link bell-all">Ver el panel del equipo</button>`;
@@ -72,16 +79,20 @@
     try {
       if (!me) {
         const st = await fetch('/api/team').then((r) => r.json());
-        if (!st.connected || st.role !== 'admin') { bell.hidden = true; return; }
+        if (!st.connected) { bell.hidden = true; return; }
         me = st.name;
+        admin = st.role === 'admin';
       }
-      const r = await fetch('/api/team/events?unseen=1').then((x) => (x.ok ? x.json() : null));
-      if (!r) return;
+      missing = await fetch('/api/team/missing').then((x) => (x.ok ? x.json() : [])).catch(() => []);
+      // Hub sin actualizar: a quien no es administrador aún no le da novedades.
+      const r = await fetch('/api/team/events?unseen=1').then((x) => (x.ok ? x.json() : null)).catch(() => null) || { events: [] };
       const others = r.events.filter((e) => e.user !== me || e.type === 'join');
+      const n = others.length + missing.length;
       bell.hidden = false;
-      count.hidden = !others.length;
-      count.textContent = others.length > 99 ? '99+' : String(others.length);
-      bell.title = others.length ? `${others.length} novedad(es) del equipo sin ver` : 'Novedades del equipo: nada nuevo';
+      bell.classList.toggle('warn', missing.length > 0);
+      count.hidden = !n;
+      count.textContent = n > 99 ? '99+' : String(n);
+      bell.title = [missing.length ? `Falta clonar ${missing.length} repo(s) en este PC` : '', others.length ? `${others.length} novedad(es) del equipo sin ver` : ''].filter(Boolean).join(' · ') || 'Novedades del equipo: nada nuevo';
       const top = r.events.length ? r.events[0].id : 0;
       if (lastToast === null) { lastToast = top; return; } // al abrir, solo la campanita
       const fresh = others.filter((e) => e.id > lastToast);

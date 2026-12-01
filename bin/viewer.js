@@ -169,6 +169,7 @@ async function handleTeam(req, res, url) {
     if (!what) return ok(team.status());
     if (what === 'projects' && id && sub === 'details') return ok(await team.projectDetails(id));
     if (what === 'guide') return ok(team.guide());
+    if (what === 'missing') return ok(team.missingRepos());
     if (what === 'admin') {
       const [st, ev] = await Promise.all([team.adminState(), team.events()]);
       return ok({ ...st, events: ev.events, unseen: ev.unseen, folderSources: team.folderSources() });
@@ -445,14 +446,14 @@ const server = http.createServer(async (req, res) => {
       const within = (p, r) => p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
       const groups = new Map();
       // Delegaciones sin padre (las de un servidor MCP antiguo, que no lo anotaba): se unen
-      // al líder del mismo proyecto (misma carpeta, una que la contenga o una de dentro)
-      // activo cuando empezaron; el que trabaja ahora y el más reciente primero.
+      // al líder del mismo proyecto (pickLeader: la carpeta más cercana) que estaba activo
+      // cuando empezaron. Nunca a un líder del cliente que hace el trabajo (el destino).
       const leaders = runs.filter((r) => r.role === 'líder' && r.project_path);
       for (const r of runs) {
         if (r.parent_key || !String(r.key).startsWith('del:') || !r.project_path) continue;
-        const cand = leaders.filter((l) => (within(r.project_path, l.project_path) || within(l.project_path, r.project_path)) && l.started_at <= r.started_at)
-          .sort((a, b) => (b.status === 'running') - (a.status === 'running') || String(b.updated_at).localeCompare(String(a.updated_at)));
-        if (cand[0]) r.parent_key = cand[0].key;
+        const cand = leaders.filter((l) => l.client !== r.client && l.started_at <= r.started_at && (!l.ended_at || l.ended_at >= r.started_at));
+        const hit = require('../lib/agent-runs').pickLeader(cand, r.project_path);
+        if (hit) r.parent_key = hit.key;
       }
       // Cada trabajo va en el proyecto de quien lo pidió (aunque corra en un repo de dentro),
       // para que su tarjeta salga unida a la del líder.

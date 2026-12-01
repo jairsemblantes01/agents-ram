@@ -125,3 +125,31 @@ test('delegación de agent_delegate: queda unida al líder que la pidió, aunque
   const lone = runs.delegationStarted(db, { to: 'cursor', model: 'm', mode: 'read', task: 't', cwd: '/d/otro', fromClient: 'claude' });
   assert.equal(runs.get(db, lone).parent_key, null);
 });
+
+test('mismo proyecto: la carpeta exacta, luego la más cercana que la contiene, luego la de dentro; nunca $HOME', () => {
+  const home = os.homedir();
+  const L = (key, project_path, extra = {}) => ({ key, project_path, status: 'idle', updated_at: '2026-01-01 10:00:00', ...extra });
+  // El líder de la carpeta más cercana gana aunque el otro trabaje ahora y sea más reciente.
+  const leaders = [L('outer', '/d/snai', { status: 'running', updated_at: '2026-01-01 11:00:00' }), L('inner', '/d/snai/gestion-asp')];
+  assert.strictEqual(runs.pickLeader(leaders, '/d/snai/gestion-asp/api').key, 'inner');
+  assert.strictEqual(runs.pickLeader(leaders, '/d/snai/gestion-asp').key, 'inner');
+  assert.strictEqual(runs.pickLeader(leaders, '/d/snai').key, 'outer');
+  // De dentro: el más cercano.
+  assert.strictEqual(runs.pickLeader([L('deep', '/d/x/a/b'), L('near', '/d/x/a')], '/d/x').key, 'near');
+  // Entre iguales: el que trabaja ahora.
+  assert.strictEqual(runs.pickLeader([L('a', '/d/y'), L('b', '/d/y', { status: 'running' })], '/d/y').key, 'b');
+  // Un líder en $HOME o en la raíz no se lleva las delegaciones de todo lo de dentro.
+  assert.strictEqual(runs.pickLeader([L('h', home), L('r', '/')], path.join(home, 'proyectos', 'app')), null);
+  assert.strictEqual(runs.pickLeader([L('h', home)], home).key, 'h');
+  assert.strictEqual(runs.pickLeader([L('o', '/d/otro')], '/d/snai'), null);
+  // Rutas con / final o con .. se comparan normalizadas.
+  assert.strictEqual(runs.pickLeader([L('n', '/d/z/')], '/d/z/w/../api').key, 'n');
+});
+
+test('requestingLeader: con líderes anidados, la delegación va al de la carpeta más cercana', () => {
+  const db = openDb();
+  runs.leaderEvent(db, { client: 'claude', session_id: 'OUT', cwd: '/n/snai', status: 'running', title: 'x', action: 'Read a' });
+  runs.leaderEvent(db, { client: 'claude', session_id: 'IN', cwd: '/n/snai/gestion-asp', status: 'idle' });
+  assert.strictEqual(runs.requestingLeader(db, { client: 'claude', cwd: '/n/snai/gestion-asp/api' }), runs.leadKey('claude', 'IN'));
+  assert.strictEqual(runs.requestingLeader(db, { client: 'claude', cwd: '/n/snai/otro' }), runs.leadKey('claude', 'OUT'));
+});
