@@ -1,6 +1,6 @@
 /* Panel «Agentes»: modelos trabajando en cada proyecto (viewer/agents-live.js). */
 :root {
-  --ag-w: 380px;
+  --ag-w: 650px; /* 70 % más que la primera versión, para el diagrama */
   --m-opus: #a78bfa;
   --m-sonnet: #f5a524;
   --m-haiku: #34d399;
@@ -33,12 +33,12 @@
   display: flex; flex-direction: column; transform: translateX(0); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s;
 }
 .agents-panel[hidden] { display: flex; transform: translateX(105%); opacity: 0; pointer-events: none; visibility: hidden; transition: transform .22s ease-in, opacity .2s, visibility 0s .22s; }
-@media (min-width: 1280px) {
+@media (min-width: 1400px) {
   body.agents-open { padding-right: var(--ag-w); }
   /* Acoplado: el panel ocupa todo el alto, sin dejar la esquina de la cabecera vacía. */
   body.agents-open .agents-panel { top: 0; }
 }
-@media (max-width: 1279px) { .agents-panel { box-shadow: -18px 0 40px rgba(0, 0, 0, .45); } }
+@media (max-width: 1399px) { .agents-panel { box-shadow: -18px 0 40px rgba(0, 0, 0, .45); } }
 @media (max-width: 480px) { .agents-panel { width: 100vw; } .agents-btn span:not(.agents-count) { display: none; } }
 
 .ag-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
@@ -156,3 +156,51 @@
 }
 /* El líder (raíz del árbol) no cuelga de nadie. */
 .ag-tree > .ag-kid::before, .ag-tree > .ag-kid::after { display: none; }
+
+/* --- Diagrama de flujo -------------------------------------------------------------- */
+.fl-tree { position: relative; overflow-x: auto; overflow-y: hidden; padding: 6px 4px 10px; }
+.fl-edges { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 0; }
+.fl-tree .ag-card { position: relative; z-index: 1; background-color: color-mix(in srgb, var(--panel) 92%, var(--bg)); }
+.fl-node { display: flex; align-items: center; gap: 96px; }
+.fl-node + .fl-node { margin-top: 14px; }
+.fl-kids { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-width: 0; }
+.fl-node.depth-0 > .ag-card { flex: 0 0 236px; }
+.fl-kids { min-width: 240px; }
+.fl-kids .fl-node > .ag-card { flex: 0 0 auto; min-width: 0; }
+/* Tercer nivel en adelante: debajo de su agente, para que siempre quepa. */
+.fl-kids .fl-node { flex-direction: column; align-items: stretch; gap: 12px; }
+.fl-kids .fl-kids { padding-left: 46px; }
+/* El líder: un poco más destacado, es quien reparte. */
+.fl-node.depth-0 > .ag-card { box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent), 0 8px 24px -14px var(--c); }
+
+/* Vertical (panel estrecho): los agentes debajo, con la flecha bajando del líder. */
+.fl-tree.vertical .fl-node { flex-direction: column; align-items: stretch; gap: 12px; }
+.fl-tree.vertical .fl-kids { padding-left: 46px; }
+.fl-tree.vertical .fl-node > .ag-card { flex: 0 0 auto; min-width: 0; }
+
+/* Flechas */
+.fl-edge .fl-line-bg { fill: none; stroke: color-mix(in srgb, var(--c) 18%, transparent); stroke-width: 6; stroke-linecap: round; }
+.fl-edge .fl-line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; opacity: .55; }
+.fl-edge .fl-head { fill: var(--c); opacity: .7; }
+.fl-edge.running .fl-line { opacity: 1; stroke-dasharray: 7 6; animation: fl-dash .7s linear infinite; }
+.fl-edge.running .fl-head { opacity: 1; }
+.fl-edge.done .fl-line, .fl-edge.idle .fl-line { stroke-dasharray: 2 5; opacity: .45; }
+.fl-edge.error .fl-line { stroke: var(--ag-bad); stroke-dasharray: 4 4; }
+.fl-edge.error .fl-head { fill: var(--ag-bad); }
+.fl-edge.stale .fl-line { stroke: var(--m-other); stroke-dasharray: 2 6; opacity: .4; }
+.fl-dot { fill: var(--c); filter: drop-shadow(0 0 4px var(--c)); }
+@keyframes fl-dash { to { stroke-dashoffset: -13; } }
+
+/* Etiqueta sobre la flecha: lo que se le encargó */
+.fl-label {
+  position: absolute; z-index: 2; transform: translate(-50%, -50%); pointer-events: none;
+  font-size: 10.5px; font-weight: 650; letter-spacing: .01em; white-space: nowrap;
+  padding: 1px 7px; border-radius: 999px; color: var(--c);
+  background: color-mix(in srgb, var(--panel) 88%, var(--bg)); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+}
+.fl-label.done, .fl-label.idle { opacity: .7; }
+.fl-label.v { transform: translate(-2px, -50%); }
+
+@media (prefers-reduced-motion: reduce) { .fl-edge .fl-line { animation: none !important; } }
+/* En vertical no hay sitio entre la línea y la tarjeta: la tarjeta ya dice qué hace. */
+.fl-tree.vertical .fl-label { display: none; }

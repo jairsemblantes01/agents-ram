@@ -119,12 +119,24 @@
     </div>`;
   }
 
-  function nodeHtml(r, seen) {
+  // --- Diagrama de flujo: columnas por nivel (líder → agentes → sus subagentes) y flechas
+  // dibujadas en un SVG encima, medidas sobre dónde quedó cada tarjeta.
+  const EDGE_VERB = {
+    'software-analyst': 'analiza', 'software-architect': 'diseña', 'software-developer': 'escribe código',
+    'code-reviewer': 'revisa', 'software-qa': 'prueba', Explore: 'explora', Plan: 'planifica',
+    'general-purpose': 'trabaja', 'delegado (lectura)': 'lee', 'delegado (escritura)': 'escribe',
+  };
+  function edgeLabel(r) {
+    if (r.status === 'done') return 'entregó';
+    if (r.status === 'error') return 'falló';
+    const v = EDGE_VERB[r.role] || 'trabaja';
+    return r.mode === 'read' && !/lee/.test(v) ? `${v} · lee` : v;
+  }
+
+  function nodeHtml(r, seen, depth) {
     const fresh = !seen.has(r.key);
-    const working = r.kids.some((k) => k.status === 'running');
-    const mi = modelInfo(r.model);
-    return `<div class="ag-kid ${r.status}" style="--c: var(--m-${mi.fam})">${cardHtml(r, fresh)}${r.kids.length
-      ? `<div class="ag-kids ${working ? 'flow' : ''}" style="--c: var(--m-${modelInfo((r.kids.find((k) => k.status === 'running') || r.kids[0]).model).fam})">${r.kids.map((k) => nodeHtml(k, seen)).join('')}</div>` : ''}</div>`;
+    return `<div class="fl-node depth-${Math.min(depth, 3)}">${cardHtml(r, fresh)}${r.kids.length
+      ? `<div class="fl-kids">${r.kids.map((k) => nodeHtml(k, seen, depth + 1)).join('')}</div>` : ''}</div>`;
   }
 
   function projectHtml(p, seen) {
@@ -134,8 +146,84 @@
     return `<section class="ag-proj" data-proj="${esc(p.key)}">
       <div class="ag-proj-head">${icon('folder')}<b title="${esc(p.path)}">${esc(p.name)}</b>
         <span class="ag-tally ${busy ? 'on' : ''}">${busy ? `${busy} trabajando · ${esc(models.join(', '))}` : 'en reposo'}</span></div>
-      <div class="ag-tree">${roots.map((r) => nodeHtml(r, seen)).join('')}</div>
+      <div class="fl-tree"><svg class="fl-edges" aria-hidden="true"></svg>${roots.map((r) => nodeHtml(r, seen, 0)).join('')}</div>
     </section>`;
+  }
+
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+
+  function drawTree(treeEl, runsByKey) {
+    const svg = treeEl.querySelector(':scope > svg.fl-edges');
+    if (!svg) return;
+    treeEl.classList.toggle('vertical', treeEl.clientWidth < 540);
+    const vertical = treeEl.classList.contains('vertical');
+    treeEl.querySelectorAll(':scope > .fl-label').forEach((l) => l.remove());
+    svg.replaceChildren();
+    const base = treeEl.getBoundingClientRect();
+    const W = treeEl.scrollWidth;
+    const H = treeEl.scrollHeight;
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left - base.left + treeEl.scrollLeft, t: r.top - base.top + treeEl.scrollTop, r: r.right - base.left + treeEl.scrollLeft, b: r.bottom - base.top + treeEl.scrollTop }; };
+
+    treeEl.querySelectorAll('.fl-node').forEach((node) => {
+      const parentCard = node.querySelector(':scope > .ag-card');
+      const kids = [...node.querySelectorAll(':scope > .fl-kids > .fl-node > .ag-card')];
+      if (!parentCard || !kids.length) return;
+      const P = box(parentCard);
+      for (const kidCard of kids) {
+        const run = runsByKey.get(kidCard.dataset.key);
+        if (!run) continue;
+        const K = box(kidCard);
+        const color = getComputedStyle(kidCard).getPropertyValue('--c').trim() || '#94a3b8';
+        let d; let ax; let ay; let ang; let lx; let ly;
+        // Horizontal si el agente quedó a la derecha de quien le encargó; si no (panel
+        // estrecho o tercer nivel, que va debajo de su agente), la flecha baja.
+        if (!vertical && K.l > P.r) {
+          // De la derecha del que encarga a la izquierda del que trabaja, en curva.
+          const x1 = P.r; const y1 = (P.t + P.b) / 2; const x2 = K.l - 9; const y2 = (K.t + K.b) / 2;
+          const dx = Math.max(30, (x2 - x1) / 2);
+          d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+          ax = x2; ay = y2; ang = 0;
+          lx = (x1 + x2) / 2; ly = (y1 + y2) / 2;
+        } else {
+          // Vertical: baja desde el avatar del que encarga y entra por la izquierda.
+          const x1 = P.l + 19; const y1 = P.b; const x2 = K.l - 9; const y2 = K.t + 22;
+          d = `M ${x1} ${y1} L ${x1} ${y2 - 10} Q ${x1} ${y2} ${x1 + 10} ${y2} L ${x2} ${y2}`;
+          ax = x2; ay = y2; ang = 0;
+          lx = x1 + 6; ly = (y1 + y2) / 2;
+        }
+        const live = run.status === 'running';
+        const g = svgEl('g', { class: `fl-edge ${run.status}` });
+        g.style.setProperty('--c', color);
+        g.appendChild(svgEl('path', { d, class: 'fl-line-bg' }));
+        const line = svgEl('path', { d, class: 'fl-line' });
+        g.appendChild(line);
+        // Punta de flecha.
+        const a = 8;
+        g.appendChild(svgEl('path', { d: `M ${ax + a} ${ay} L ${ax} ${ay - a * 0.6} L ${ax} ${ay + a * 0.6} Z`, class: 'fl-head', transform: `rotate(${ang} ${ax} ${ay})` }));
+        if (live && !reduceMotion) {
+          const dot = svgEl('circle', { r: 3.5, class: 'fl-dot' });
+          const mo = svgEl('animateMotion', { dur: '1.8s', repeatCount: 'indefinite', path: d, rotate: 'auto' });
+          dot.appendChild(mo);
+          g.appendChild(dot);
+        }
+        svg.appendChild(g);
+        const lab = document.createElement('span');
+        lab.className = `fl-label ${run.status}${vertical || K.l <= P.r ? ' v' : ''}`;
+        lab.style.setProperty('--c', color);
+        lab.style.left = `${lx}px`; lab.style.top = `${ly}px`;
+        lab.textContent = edgeLabel(run);
+        treeEl.appendChild(lab);
+      }
+    });
+  }
+
+  function drawAll() {
+    if (panel.hidden || !data) return;
+    const runsByKey = new Map(data.projects.flatMap((p) => p.runs.map((r) => [r.key, r])));
+    body.querySelectorAll('.fl-tree').forEach((t) => drawTree(t, runsByKey));
   }
 
   // --- DOM ---------------------------------------------------------------------------------------
@@ -191,6 +279,7 @@
       body.innerHTML = projects.length ? projects.map((p) => projectHtml(p, seen)).join('')
         : `<div class="ag-empty">${icon('bot')}<div>Ningún agente trabajando ahora.</div><div>Cuando Claude Code o Cursor trabajen en un proyecto, aquí verás cada modelo, su papel y lo que está haciendo.</div></div>`;
       seen = new Set(projects.flatMap((p) => p.runs.map((r) => r.key)));
+      body.querySelectorAll('.fl-tree').forEach((t) => treeObserver.observe(t));
     }
     for (const p of projects) {
       for (const r of p.runs) {
@@ -210,7 +299,11 @@
         if (cnt ? cnt.textContent !== n : !!n) meta.innerHTML = `${icon('clock')}<span class="ag-time" data-time="${esc(r.key)}">${esc(timeText(r))}</span>${n ? `<span>${n}</span>` : ''}`;
       }
     }
+    drawAll();
   }
+
+  // Las flechas se vuelven a dibujar si cambia el tamaño de un diagrama (texto nuevo, ancho del panel).
+  const treeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => requestAnimationFrame(drawAll)) : { observe() {} };
 
   // Los cronómetros avanzan cada segundo sin pedir nada al visor.
   setInterval(() => {
