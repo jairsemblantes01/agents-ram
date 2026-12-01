@@ -126,7 +126,7 @@ function byBranch(rows, branch, project) {
 const handlers = {
   async agent_delegate({ to, task, mode, role, model, session_id, project }) {
     const from = { claude: 'Claude Code', cursor: 'Cursor', codex: 'Codex' }[state.source] || state.source;
-    const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), from });
+    const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), from, fromClient: state.source });
     return [
       `${to === 'cursor' ? 'Cursor' : 'Claude Code'} · ${r.model} · ${r.mode === 'write' ? 'escritura' : 'lectura'} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? ` · session_id ${r.sessionId}` : ''}`,
       r.mode === 'write' ? 'Verifica lo que dice antes de darlo por hecho (git diff, pruebas).' : '',

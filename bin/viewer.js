@@ -444,8 +444,12 @@ const server = http.createServer(async (req, res) => {
       const tags = listTags(db);
       const within = (p, r) => p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
       const groups = new Map();
+      // Cada trabajo va en el proyecto de quien lo pidió (aunque corra en un repo de dentro),
+      // para que su tarjeta salga unida a la del líder.
+      const byKey = new Map(runs.map((r) => [r.key, r]));
+      const rootOf = (r) => { const seen = new Set(); let x = r; while (x.parent_key && byKey.has(x.parent_key) && !seen.has(x.key)) { seen.add(x.key); x = byKey.get(x.parent_key); } return x; };
       for (const r of runs) {
-        const p = r.project_path || '';
+        const p = rootOf(r).project_path || '';
         const t = tags.find((x) => x.roots.some((root) => within(p, root)));
         const name = t ? t.tag : (path.basename(p) || 'sin proyecto');
         const key = t ? `tag:${t.tag}` : `path:${p}`;

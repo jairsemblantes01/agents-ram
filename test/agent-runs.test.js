@@ -113,3 +113,15 @@ test('«en esto»: action_at cambia solo cuando cambia la acción', () => {
   const changed = runs.get(db, 'sub:claude:T:1').action_at;
   assert.ok(Date.parse(`${changed.replace(' ', 'T')}Z`) - Date.parse(`${same.replace(' ', 'T')}Z`) >= 80000);
 });
+
+test('delegación de agent_delegate: queda unida al líder que la pidió, aunque corra en un repo de dentro', () => {
+  const db = openDb();
+  runs.leaderEvent(db, { client: 'claude', session_id: 'SN', cwd: '/d/snai', model: 'claude-opus-5-5', status: 'running', action: 'Agent' });
+  runs.leaderEvent(db, { client: 'claude', session_id: 'OTRO', cwd: '/d/marca', model: 'claude-opus-5-5', status: 'running', action: 'Read' });
+  runs.leaderEvent(db, { client: 'cursor', session_id: 'CUR', cwd: '/d/snai', model: 'grok', status: 'running', action: 'Read' });
+  const key = runs.delegationStarted(db, { to: 'cursor', model: 'cursor-grok-4.6-high', role: 'software-qa', mode: 'read', task: 'QA OJ-17', cwd: '/d/snai/gestion-asp', from: 'Claude Code', fromClient: 'claude' });
+  assert.equal(runs.get(db, key).parent_key, 'lead:claude:SN');
+  // Sin líder del cliente en esa carpeta (ni arriba ni abajo): sin padre.
+  const lone = runs.delegationStarted(db, { to: 'cursor', model: 'm', mode: 'read', task: 't', cwd: '/d/otro', fromClient: 'claude' });
+  assert.equal(runs.get(db, lone).parent_key, null);
+});
