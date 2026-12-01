@@ -5,8 +5,8 @@
 <h1 align="center">Agents Code</h1>
 
 <p align="center">
-  <b>One persistent, local memory shared by Claude Code, Codex and Cursor.</b><br>
-  No account, no cloud, no API key, no subscription. Just SQLite, local embeddings, four hooks and an MCP server.
+  <b>One persistent memory shared by Claude Code, Codex and Cursor: on your PC, and with your team.</b><br>
+  Local first: SQLite, local embeddings, hooks and an MCP server. Team sync goes through a server you own, and only when you ask.
 </p>
 
 <p align="center">
@@ -28,15 +28,23 @@ listens to each session through the agents' own hook systems, stores a compact r
 asked, answered and done in a local SQLite database, and feeds the relevant parts back at the
 right moment. A decision made in Cursor at 10:00 is there when you open Claude Code at 15:00.
 
-The whole thing is a few hundred lines of plain Node.js you can read in one sitting.
+It also works as a **team**. A small server you deploy yourself (the *hub*) shares the right parts
+between PCs: the skills and agents library, each project's distilled facts and notes, the
+documents the agents write in `.ai/`, shared folders, and a daily history of who did what with
+agents. Conversations stay on each PC. Everyone keeps their repos wherever they like, and syncs
+with one button.
+
+Everything is plain Node.js with two runtime dependencies.
 
 ## Contents
 
+- [What's new](#whats-new)
 - [Highlights](#highlights)
 - [Supported clients](#supported-clients)
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Installation](#installation)
+- [Working as a team: what you need](#working-as-a-team-what-you-need)
 - [Using it](#using-it)
 - [Maintenance](#maintenance)
 - [Configuration](#configuration)
@@ -47,6 +55,23 @@ The whole thing is a few hundred lines of plain Node.js you can read in one sitt
 - [Uninstall](#uninstall)
 - [Limitations and roadmap](#limitations-and-roadmap)
 - [License](#license)
+
+## What's new
+
+The latest version turns Agents Code from a personal memory into a team tool. In short:
+
+| Feature | What it gives you | Where |
+|---|---|---|
+| **Teams (groups)** | Everyone is in **General**; the administrator creates specific teams (*Backend*, *QA*…) and decides which projects each team sees. Members see the same view read-only. | Tab **Equipos** → [Teams](#teams-groups-and-who-sees-what) |
+| **Project summary and history** | A **Resumen** tab in every team project: what changed (documents, facts, repos, folders) and what each person did with agents, day by day, with commits. | Project → **Resumen** → [History](#project-summary-and-history) |
+| **Agent documents that follow the project, not the path** | Specs, plans, reviews and QA in `.ai/` sync between PCs. Each person can move their project folder whenever they like: nothing is lost or deleted on the team. | Project → **Documentos de los agentes** → [Agent documents](#agent-documents) |
+| **Git branch on facts, notes and documents** | Each fact, note and `.ai/` document records its branch, so work from a sibling branch does not leak into yours. `memory_search` and `memory_recent` filter by `branch`. | [Git branches](#git-branches) |
+| **Agents panel** | A live flow diagram of which models are working in each project: the leader, its subagents and delegations, with what each one is doing and for how long. | Button **Agentes** in the header → [Agents panel](#agents-panel) |
+| **Agent bridge (`agent_delegate`)** | Claude Code can hand a task to Cursor (Grok by default) or the other way round, read-only or with write access, and get the answer back. | MCP tool → [Agent bridge](#agent-bridge-agent_delegate) |
+| **Several PCs, username and password** | The same user on several PCs, each with its own revocable key; sign in with username and password; log out without deleting local data. | Tab **Mi cuenta**, user menu |
+| **Team instructions for the agents** | In team projects, the agents are told to use the team's orchestrator and subagents, search the shared memory and document in `.ai/`. | [Team instructions](#team-instructions-for-the-agents) |
+| **Code graph and index in every repo** | After each sync, every team repo gets its graphify graph and codebase-memory-mcp index, if those tools are installed. | [graphify and codebase-memory-mcp](#graphify-and-codebase-memory-mcp-in-every-team-repo) |
+| **Projects you can manage** | Rename, leave a team project, set aside folders, and delete a project from the team by typing its name. | Project header |
 
 ## Highlights
 
@@ -71,6 +96,11 @@ The whole thing is a few hundred lines of plain Node.js you can read in one sitt
 - **Global skills and agents.** Write a skill or a subagent once and Agents Code hands it to
   Claude Code, Cursor, Codex and OpenCode, each in its own format, for every project. You edit
   them from the dashboard.
+- **Team sync, on demand.** A hub you host shares the library, facts and notes, agent documents,
+  folders and activity history. Each project chooses what it shares; conversations never leave
+  the PC. See [Working as a team](#working-as-a-team-what-you-need).
+- **Watch your agents work.** The **Agentes** panel draws, live, which model is doing what in each
+  project, and `agent_delegate` lets Claude Code and Cursor hand work to each other.
 - **See your memory.** A local dashboard with filters, search, activity charts and a 3D graph of
   how your memories connect, plus an Obsidian export.
 
@@ -82,6 +112,8 @@ The whole thing is a few hundred lines of plain Node.js you can read in one sitt
 | Relevant memory injected with each prompt | yes | yes | no (1) |
 | Prompts, answers and tool calls stored automatically | yes | yes | yes |
 | `memory_search`, `memory_recent`, `memory_save` over MCP | yes | yes | yes |
+| `agent_delegate` (hand a task to Cursor or Claude Code) | yes | yes | yes |
+| Shows up in the **Agentes** panel (leader and subagents) | yes | leader only | yes |
 
 (1) Cursor's `beforeSubmitPrompt` hook can only allow or block a prompt, not add context. In
 Cursor the agent gets memory at session start and through the MCP tools.
@@ -98,7 +130,7 @@ node bin/doctor.js         # checks that everything is wired up
 
 Restart your agents. In Codex, run `/hooks` once to trust the new hooks. That's it: keyword
 search works right away. For semantic search, also install Ollama
-([details below](#3-optional-enable-semantic-search)).
+([details below](#3-optional-enable-semantic-search-and-distilled-facts)).
 
 ## How it works
 
@@ -374,6 +406,68 @@ node bin/doctor.js
 
 You should see every check in green. See [Maintenance](#maintenance) for what it checks.
 
+## Working as a team: what you need
+
+Agents Code works alone with no server. To share with a team you need one hub and, on each PC,
+the same installation plus an invitation. Sync is **manual**: nothing leaves a PC until someone
+presses **Sincronizar** (or runs `node bin/team.js sync-all`).
+
+```mermaid
+flowchart LR
+    subgraph PC1["Administrator's PC"]
+        A1[Agents Code<br/>memory.db]
+    end
+    subgraph PC2["Member's PC"]
+        A2[Agents Code<br/>memory.db]
+    end
+    subgraph PC3["Member's other PC"]
+        A3[Agents Code<br/>memory.db]
+    end
+    HUB[("Hub (your server)<br/>users, teams, projects,<br/>library, facts and notes,<br/>.ai/ documents, folders,<br/>reports, history")]
+    A1 <-->|Sincronizar| HUB
+    A2 <-->|Sincronizar| HUB
+    A3 <-->|Sincronizar| HUB
+```
+
+**Once, for the whole team (administrator)**
+
+1. Deploy the hub on a server with a domain and HTTPS: [hub/README.md](hub/README.md)
+   (`docker compose up -d`). Copy the administrator key and the recovery code it prints once.
+2. On your PC, in **Equipos → Soy el administrador**, connect with that key.
+3. In **Proyectos**, give your project a name, then share it with the team. Its GitHub repos
+   become the team project. Paths are never shared.
+4. Choose what the project shares (facts, notes, files, agent documents, conversation memories,
+   activity reports) and who sees it (General, specific teams or people).
+5. Invite people as **editor** or **lector** with a link.
+
+**On every PC (each member)**
+
+| Requirement | Why | How |
+|---|---|---|
+| Node.js 22+ | Runtime (`better-sqlite3`) | `nvm install 22 && nvm alias default 22` |
+| This repo, installed | Hooks, MCP server and dashboard | `git clone …`, `npm install`, `node bin/install.js` |
+| An invitation link (first time) | Joins the PC to the team with its own key | `node bin/install.js --join "<link>" --name "Ana"`, or open the link |
+| The project repos, anywhere | Agents Code finds them by their GitHub remote, in any folder and under any name. It only asks to clone what is missing | Already cloned? Do nothing. Elsewhere: **Cambiar carpeta** or `node bin/team.js locate "<project>" <folder>` |
+| GitHub CLI signed in (team standard) | The agents work with PRs and issues through `gh` | `gh auth login` |
+| Optional: Ollama | Semantic search, distilled facts and report summaries | See [step 3](#3-optional-enable-semantic-search-and-distilled-facts) |
+| Optional: graphify, codebase-memory-mcp | Code graph and index of each team repo, prepared after every sync | The sync summary and `doctor.js` print the install commands |
+| Optional: Cursor CLI (`cursor-agent`) | Lets `agent_delegate` hand tasks to Grok | `curl https://cursor.com/install -fsS \| bash` |
+| Optional: desktop app | Dashboard always on, top-bar icon | `npm run desktop` |
+
+Then press **Sincronizar** in the dashboard (top right). The first sync brings the library, the
+projects you can see, their facts, notes, folders and agent documents, and the team instructions
+for your agents. Do it again whenever you want to send your work and receive everyone else's.
+
+**What travels and what stays**
+
+| Goes to the hub (if the project shares it) | Never leaves the PC |
+|---|---|
+| Distilled facts and saved notes, with author and branch | Prompts and answers (unless the project shares conversation memories) |
+| `.ai/` documents of the project and its repos, with version and branch | Commands and tool calls |
+| Shared folders (non-repo files) | Local paths of your folders and repos |
+| Daily or per-session activity report: counts, changed files, commits, a short summary | The text of your conversations |
+| Your skills and agents per project, and library edits (editors) | The encrypted **Información** content in clear text |
+
 ## Using it
 
 ### In your agent
@@ -387,8 +481,30 @@ deployed this", "remember that we use pnpm here"):
 | `memory_search` | Hybrid search over past sessions from any client | `query`, optional `project`, `all_projects`, `limit` |
 | `memory_recent` | The latest prompts, answers and notes of the project | optional `project`, `limit` |
 | `memory_save` | Stores a note for future sessions, with secret redaction | `text`, optional `project` |
+| `agent_delegate` | Hands a task to another agent and returns its answer ([details](#agent-bridge-agent_delegate)) | `to` (`cursor`/`claude`), `task`, optional `mode`, `role`, `model`, `session_id`, `project` |
+
+`memory_search` and `memory_recent` also take `branch` (a branch name, or `actual` for the
+current one) to keep only facts and notes saved on that git branch.
 
 Notes saved with `memory_save` appear at the start of future sessions, alongside prompts and answers.
+
+### Agent bridge (`agent_delegate`)
+
+The leader agent can give work to an agent of another client and keep deciding and verifying
+itself. For example, Claude Code (Opus) asks Cursor's Grok to run QA, or Cursor asks Claude Code
+(Sonnet) for a review.
+
+- `to: "cursor"` uses `cursor-grok-4.6-high` by default; `to: "claude"` uses `sonnet`
+  (`AGENTS_RAM_CURSOR_MODEL`, `AGENTS_RAM_CLAUDE_MODEL`, or `model` per call).
+- `mode: "read"` (default) changes nothing. `mode: "write"` may edit files in the project folder,
+  never commit, push or deploy.
+- `role` makes the delegate follow a subagent's instructions (`software-developer`,
+  `code-reviewer`, `software-qa`…). `session_id` continues the same conversation.
+- A delegate cannot delegate again. Every exchange is saved as a note in the project's memory,
+  and it appears in the **Agentes** panel joined to the leader that asked for it.
+
+From the terminal: `node bin/delegate.js --to cursor [--write] [--role software-qa] "task"`
+(`--check` lists which CLIs are installed).
 
 ### From the terminal
 
@@ -416,6 +532,17 @@ are in the three-dots menu on the right.
   its session. Drag to rotate, scroll to zoom, click a neuron to read it and see related ones, and
   type in the search box to light up matches. It follows the same project and client filters, and
   shows a button when new memories arrive. It needs embeddings.
+
+#### Agents panel
+
+The **Agentes** button in the header (or `/?agentes`) opens a live flow diagram per project: the
+leader session on the left, arrows to each subagent and delegation, coloured by model (Opus,
+Sonnet, Haiku, Grok…), labelled with the job (analyses, designs, writes code, reviews, tests),
+and animated while they work. Each card shows the role, model, client, task, current action and
+two timers: how long on the current action and in total. Subagents of a subagent hang below it,
+and delegations made with `agent_delegate` join the leader that asked for them, even when they run
+in a repo inside the project. It is fed by the hooks of Claude Code (leader, subagents),
+Cursor (leader, subagents) and Codex (leader), and by `agent_delegate`. Nothing leaves the PC.
 
 Icons come from [Lucide](https://lucide.dev) (ISC license), bundled in `viewer/icons.svg` so the
 dashboard works offline.
@@ -502,19 +629,24 @@ originals to `library-backups/<date>/`. `install.js` syncs the library at the en
 ### Team
 
 A team server (`hub/`, see [hub/README.md](hub/README.md)) is the home of the team's shared
-knowledge. Each PC syncs with it by hand.
+knowledge. Each PC syncs with it by hand. For the setup checklist, see
+[Working as a team](#working-as-a-team-what-you-need).
 
 | Lives on the hub | Detail |
 |---|---|
+| Teams | **General** (everyone) plus the specific teams the administrator creates, with their members and the projects each one sees |
 | Users | Three roles: **administrador** (everything), **editor** (edits the team library, contributes facts and notes) and **lector** (receives only) |
 | Library | Team skills (with their files) and agents, with version history |
 | Projects | A name plus the GitHub repos that form it, with no paths, and who can see each one |
-| Facts and notes | Distilled facts and saved notes of each project, with their author. Prompts, answers and tool calls never leave the PC |
-| Activity reports | Per member, project and day or session: counts, changed files, commits, command kinds, facts and a short summary |
+| Facts and notes | Distilled facts and saved notes of each project, with their author and git branch. Prompts, answers and tool calls never leave the PC |
+| Agent documents | The `.ai/` Markdown of each project (specs, plans, reviews, QA, decisions), with version, history and branch |
+| Activity reports | Per member, project and day or session: counts, changed files, commits, command kinds, facts and a short summary. They feed each project's **Resumen** (history) |
 | Events | What changed and who did it, shown to the administrator |
 
+#### Administrator and invited people
+
 **Administrator.** Deploy the hub; it prints an administrator key and a recovery code once. In
-**Equipo → Soy el administrador**, connect with the key: your library moves to the
+**Equipos → Soy el administrador**, connect with the key: your library moves to the
 team copy (with a backup) and is uploaded. Share a local named project (**Proyectos**) and its
 repos become a team project. Choose who sees it, and invite people as editors or readers with a
 link.
@@ -524,25 +656,35 @@ joining (`node bin/install.js --join "<link>" --name "Ana"`), Agents Code first 
 the team's repos by their GitHub remote. The folder that contains them becomes the project's folder
 on that PC, and it only asks to clone what is missing, inside that folder. If a project lives
 somewhere it did not look: `node bin/team.js locate "<project>" ~/path/to/project` (its repos are
-found inside, whatever their folder names), or **Equipo → Tus proyectos y carpetas → Cambiar
+found inside, whatever their folder names), or **Equipos → Tus proyectos y carpetas → Cambiar
 carpeta**. `node bin/team.js discover` (or **Buscar en este PC**) searches again. The invitation
 page asks first ("do you already have these projects?"), including a note for AI agents to ask
 before cloning, and lists `git clone` commands only for what is missing. The administrator's folder
 is the one of their local project. Facts and notes of teammates land in the right repo, labelled
 with their author.
 
-**Teams, projects and who sees what.** Everyone invited belongs to the **General** team. The
-administrator can create specific teams (for example *Backend*) and invite people straight into
-them. Each project has its own page (**Equipo → Ver y gestionar**) showing everything it
-shares (repos with their local status, shared folders and their files, and the facts and notes
-with author and date), who sees it (the whole General team, specific teams or individual
-people), a button to add someone new to that project, and **Sincronizar** for that project only
-(its facts, notes and folders, nothing else). Members get the same page without the access
-section. Each item of the team library reaches the whole team by default; the administrator can
-limit it to some teams or people from the library editor (**Llega a**). When someone loses
-access, the item disappears from their clients on their next sync.
+#### Teams (groups) and who sees what
 
-**What each project shares** is chosen with checkboxes on its page (**Proyectos → project →
+The **Equipos** tab opens on the team's groups. Everyone invited belongs to **General**. The
+administrator creates specific teams (for example *Backend* or *QA*), adds and removes people,
+renames and deletes teams, and invites people straight into one. For each team the tab shows its
+people, who is **working right now** (with which agent and in which project), and which projects
+the team sees. Members get the same view read-only, limited to the projects they can see: no
+keys, PCs or other private data.
+
+Each project decides who sees it: the whole General team, specific teams or individual people.
+Each project has its own page (**Equipos → Ver y gestionar**, or **Proyectos → project → En el
+equipo**) showing everything it shares (repos with their local status, shared folders and their
+files, and the facts and notes with author, date and branch), who sees it and why, a button to
+add someone new to that project, and **Sincronizar** for that project only. Members get the same
+page without the access section. Each item of the team library reaches the whole team by
+default; the administrator can limit it to some teams or people from the library editor (**Llega
+a**). When someone loses access, the item disappears from their clients on their next sync.
+Deleting a team or removing a project from the team asks you to type its name first.
+
+#### What each project shares
+
+What each project shares is chosen with checkboxes on its page (**Proyectos → project →
 En el equipo**): facts, notes, conversation memories (prompts and answers, off by default),
 files (shared folders) and agent documents. The hub enforces it for everyone: an unchecked kind
 is neither uploaded nor delivered, and what was already shared stays on the hub in case it is
@@ -550,14 +692,34 @@ checked again. Commands and tool calls are never shared. The same section lists,
 is shared and what stays on the PC (repos, folders, and memories with uploaded and pending
 counts), and the project's members with the reason each one sees it.
 
-**Agent documents.** Under each named project in **Proyectos** there is a file explorer with the
-Markdown the agents write in `.ai/` (the project's and each repo's: specs, plans, reviews, QA,
-decisions). Click to read it formatted or edit it, create new ones, and **Sincronizar** to
-upload your changes and download the team's. Documents carry a version: concurrent edits become a
-conflict you resolve by keeping the team's version or uploading yours. Readers receive them but
-do not upload.
+#### Agent documents
 
-**Activity reports.** Each invited person's PC builds a report of what they did with agents in
+Under each named project in **Proyectos** there is a file explorer with the Markdown the agents
+write in `.ai/` (the project's and each repo's: specs, plans, reviews, QA, decisions). Click to
+read it formatted or edit it, create new ones, and **Sincronizar** to upload your changes and
+download the team's. Readers receive them but do not upload.
+
+- **Same key on every PC, whatever the path.** A document is identified by its place inside the
+  project (`.ai/specs/SPEC-1.md`, `api/.ai/plans/PLAN-1.md`, where `api` is the repo's folder in
+  the team project), never by its absolute path. Each person can keep the project anywhere and
+  **change its folder whenever they like**: the next sync brings the documents into the new
+  folder, and nothing is deleted on the team because it is missing from a new location.
+- **Only real deletions travel.** A document is deleted on the team only if you deleted it in the
+  same file where it was synced (from the dashboard or by hand).
+- **Copies from another folder are not pushed.** If the new folder already has a different copy
+  of a document (another clone, an old version), it shows as *Copia de otra carpeta*, is never
+  uploaded on its own, and becomes a conflict on sync so you choose.
+- **Versions and conflicts.** Concurrent edits become a conflict you resolve by keeping the
+  team's version or uploading yours. The hub keeps every version.
+- **Branch.** Each document records the git branch where it was written (by an agent or in the
+  dashboard), and the explorer shows it.
+
+Each file's status in the explorer: synced, edited here, new, in the team (arrives on sync),
+repo not cloned on this PC, deleted here, copy from another folder, or conflict.
+
+#### Activity reports
+
+Each invited person's PC builds a report of what they did with agents in
 each team project, **per day** or **per session** (the administrator picks it per project, next
 to the share checkboxes, or turns it off). A report counts sessions, agents used and requests made,
 lists the files the agents changed (relative to the project), the person's git commits in the
@@ -566,11 +728,36 @@ and the facts of those sessions, plus a 2-4 bullet summary written by the local 
 is available (`AGENTS_RAM_REPORT_SUMMARY=0` turns it off). The text of prompts and answers never
 leaves the PC. Reports are sent on sync; a day is rebuilt whole if more work lands on it. The
 administrator reads them in the project's page (**Proyectos → project → En el equipo →
-Reportes de actividad**, filtered by member and period) and across projects in **Equipo**.
+Reportes de actividad**, filtered by member and period) and across projects in **Equipos**.
 Each member sees exactly what is reported about them in the same section of their project page.
 
-**Roles and presence.** The administrator changes anyone between **editor** and **lector** from the
-project's member list (**Proyectos → project → En el equipo**) or from **Equipo → Usuarios**; the
+#### Project summary and history
+
+Every team project opens on a **Resumen** tab: the history of the project, grouped by day and
+filterable by person and period.
+
+- **What changed in the project:** agent documents created or edited, facts and notes added,
+  repos and folders added, and changes to what the project shares.
+- **What each person did with agents:** the day's summary, their commits in the project's repos
+  and the facts of their sessions.
+- **Who sees what:** the administrator sees everyone's work, with the list of changed files.
+  Members see everyone's work except the administrator's, without file lists. Nobody sees the
+  text of conversations, and people without access to the project see nothing. In
+  *Lo que se reporta de ti*, each member is told that teammates see their daily summary and
+  commits.
+
+#### Git branches
+
+Facts, notes and `.ai/` documents record the git branch where they were written and the branch it
+came from. At session start, facts from sibling branches of the same repo are set aside, so work
+on `feature/a` does not leak into `feature/b`. `memory_search` and `memory_recent` show the branch
+and accept `branch` (`actual` = the current one). The hub stores branches, and the dashboard shows
+them in Activity, documents and team notes.
+
+#### Roles and presence
+
+ The administrator changes anyone between **editor** and **lector** from the
+project's member list (**Proyectos → project → En el equipo**) or from **Equipos → Usuarios**; the
 person picks it up on their next sync. Both lists show who is **active now**, meaning a session
 of an agent is open, with which agent and in which team project. While someone works, their hooks
 tell the hub at most once a minute, from a separate process so the session is not slowed down. Only
@@ -578,7 +765,9 @@ the agent's name and the team projects matching the working folder travel; work 
 projects is reported without a project name. The list refreshes every 30 seconds;
 `AGENTS_RAM_PRESENCE=0` turns the signal off on a PC.
 
-**Your user on several PCs.** In **Equipo → Usar tu usuario en otro PC**, create a one-use link (30
+#### Your user on several PCs
+
+In **Equipos → Usar tu usuario en otro PC**, create a one-use link (30
 minutes) and open it on the other PC (`node bin/install.js --login "<link>"` or `node bin/team.js
 login "<link>"`). That PC gets its own revocable key and receives your projects, finding your clones
 there, plus the team library, the facts and notes (including your own, marked as coming from
@@ -586,9 +775,11 @@ another PC) and your project skills and agents. Each PC sends its own activity r
 administrator can create such a link for anyone from **Usuarios → Enlace para entrar** (valid 24
 hours), for example after a lost PC. Your other PCs are listed there and can lose access at any time.
 
-**Username and password.** After entering for the first time (with the invitation or a login
+#### Username and password
+
+After entering for the first time (with the invitation or a login
 link), each person can create a username and password in **la pestaña Mi cuenta** (or `node bin/team.js
-password --user <name>`). From then on any other PC can enter without a link: **Equipo → Ya tengo
+password --user <name>`). From then on any other PC can enter without a link: **Equipos → Ya tengo
 usuario**, `node bin/team.js login-user <team address> <name>`, or `node bin/install.js --hub
 <address> --user <name>`. The password is asked without echo and never passed as an argument. The
 hub stores only a scrypt hash. Five wrong attempts lock the user for 15 minutes. Changing it needs the
@@ -596,7 +787,9 @@ current one. The administrator can remove someone's password without ever seeing
 person creates a new one after entering with a link. Login links last 15 minutes, 30 minutes, 1
 hour, 4 hours, 1 day or 7 days, chosen when creating them.
 
-**Team instructions for the agents.** In team projects, the agents are told how to work there:
+#### Team instructions for the agents
+
+In team projects, the agents are told how to work there:
 use the `orquestador-desarrollo` skill and its subagents for non-trivial changes, search the shared
 memory before asking, save decisions with `memory_save`, keep work documents in `.ai/`, and follow
 `herramientas-del-equipo`. Only skills and agents that exist in the library are mentioned. This is
@@ -606,7 +799,9 @@ is refreshed on every sync and removed when the PC leaves the team. The same tex
 a session starts in a team project, so repos without those files get it too. Turn it off with
 `node bin/team.js instructions off` or `AGENTS_RAM_PROJECT_INSTRUCTIONS=0`.
 
-**graphify and codebase-memory-mcp in every team repo.** After each full sync, in the background,
+#### graphify and codebase-memory-mcp in every team repo
+
+After each full sync, in the background,
 every repo of the team's projects on that PC is prepared:
 - If **codebase-memory-mcp** is installed, the repo is indexed when it is not indexed yet.
 - If **graphify** is installed, the code graph is created when missing (`graphify update`, no AI)
@@ -615,43 +810,67 @@ every repo of the team's projects on that PC is prepared:
   nothing new.
 
 The full graph, which adds docs and concepts, still needs `/graphify` in an agent session because
-it uses the model. Missing tools are never installed automatically: the sync summary, **Equipo →
+it uses the model. Missing tools are never installed automatically: the sync summary, **Equipos →
 Proyectos** and `doctor.js` show the install commands. Run it now with `node bin/team.js code-tools`
 or the **Preparar grafo e índice** button. Turn it off with `node bin/team.js code-tools off` or
 `AGENTS_RAM_CODE_TOOLS=0`.
 
-**Your skills and agents per project.** Each project page has a **Skills y agentes** tab for
+#### Your skills and agents per project
+
+Each project page has a **Skills y agentes** tab for
 skills and agents that apply only to that project. They live on your PC, sync to your other PCs
 with **Sincronizar**, and are installed inside the project's repos for Claude Code
 (`.claude/skills/<name>`, `.claude/agents/<name>.md`), listed in `.git/info/exclude` so git does not
 show them. They are stored on the team hub; the administrator sees them in the project's
 **Miembros** tab.
 
-**Project and repo paths.** Each project's folder on this PC can be changed (**Cambiar carpeta**,
+#### Project and repo paths
+
+Each project's folder on this PC can be changed (**Cambiar carpeta**,
 `node bin/team.js locate`), and so can each repo's (**Cambiar ruta**, `node bin/team.js locate-repo
 "<project>" <repo> <folder>`). A manual path is kept even if its remote differs, with a warning.
 
-**Projects grow.** When the administrator clones another repo into the folder of a shared project,
+#### Managing projects
+
+From the project header: **rename** it (in a team project only the administrator, and the name
+changes on the hub too), **leave** a team project (this PC stops receiving it without deleting
+memory or folders; it is listed under *Proyectos que dejaste* to join again), **set aside** a
+folder (it stays out on this PC and sync does not add it back; it can be restored), and, for the
+administrator, **delete it from the team** after typing its name.
+
+The user menu in the header shows who is signed in, opens the account settings and **logs out**:
+the PC's key is revoked on the hub and that user's local data is set aside, so another person
+starts clean and the same person gets it back when they sign in again.
+
+#### Projects grow
+
+When the administrator clones another repo into the folder of a shared project,
 the next sync adds it to the team project as *required* (it can be switched to optional), and
 everyone else's sync tells them to clone it, with the exact command. The administrator can also
 share **folders** that are not repos (documents, designs…) in a project: they are uploaded on sync
 and everyone who sees the project downloads them into their project folder. A file someone changed
 locally is never overwritten; they are told instead.
 
-**Sync** (the **Sincronizar** button at the top right of the dashboard syncs everything at once: team, agent documents of every team project and the library into your clients; also **Equipo → Sincronizar ahora**, `node bin/team.js sync` or `sync-all`, or the top-bar menu) uploads your
+#### Sync
+
+**Sincronizar** (the button at the top right of the dashboard syncs everything at once: team, agent documents of every team project and the library into your clients; also **Equipos → Sincronizar ahora**, `node bin/team.js sync` or `sync-all`, or the top-bar menu) uploads your
 library changes and your projects' facts and notes, and downloads everyone else's. Library edits
 carry a version: if someone changed the same item first, it becomes a conflict you resolve by
 keeping theirs or uploading yours. The administrator gets a desktop notification (top-bar icon,
 every 5 minutes) and a list of unread **Novedades** when someone joins, edits the library or adds
 notes.
 
-**Backup and recovery.** Everything lives in the hub's database, which keeps a daily copy (last
+#### Backup and recovery
+
+Everything lives in the hub's database, which keeps a daily copy (last
 14). The administrator can also download a full JSON backup to the PC. If the administrator's PC
 dies: `node bin/team.js restore <hub> <recovery-code>` on a new PC (or **Recuperar el
 administrador** in the dashboard) brings back the role, the library and the projects, and issues
 a new recovery code. The old PC's key stops working.
 
-**Relevant information (administrator only).** The **Información** tab, visible only on the
+#### Relevant information (administrator only)
+
+The **Información** tab, visible only on the
 administrator's PC, holds what must survive a lost PC: server access, business decisions,
 contacts, deployment procedures, with attachments. Each entry is encrypted on the PC
 (AES-256-GCM, key derived with scrypt from a passphrase only the administrator knows) before it
@@ -772,7 +991,8 @@ agents-ram/
 │   ├── session-start.js
 │   ├── user-prompt-submit.js
 │   ├── post-tool-use.js
-│   └── stop.js
+│   ├── stop.js
+│   └── agents-live.js      subagent start/stop events for the Agentes panel
 ├── lib/
 │   ├── db.js               schema, storage, keyword/semantic/hybrid search, scoping
 │   ├── hook-io.js          per-client input/output adapters, fail-safe runner, error log
@@ -783,7 +1003,19 @@ agents-ram/
 │   ├── library.js          global skills/agents: storage, per-client translation, sync, import
 │   ├── repos.js            git repo detection from .git/config (no git binary, no URLs exposed)
 │   ├── projects.js         Proyectos tab: folders, detected repos, naming suggestions
-│   ├── team.js             team client: hub API, publishing, read-only team library
+│   ├── team.js             team client: hub API, projects, folders, invitations, sync
+│   ├── docs.js             .ai/ agent documents: explorer, versions, path-independent sync
+│   ├── sync-all.js         the Sincronizar button: team, documents and library in one go
+│   ├── reports.js          per-day / per-session activity reports
+│   ├── presence.js         "active now" signal to the hub
+│   ├── team-stream.js      live updates from the hub
+│   ├── project-instructions.js  team instructions written into CLAUDE.md / AGENTS.md
+│   ├── project-items.js    your skills and agents per project
+│   ├── code-tools.js       graphify and codebase-memory-mcp in every team repo
+│   ├── agent-runs.js       who is working now (leader, subagents, delegations)
+│   ├── delegate.js         agent_delegate: hand a task to Cursor or Claude Code
+│   ├── vault.js            encrypted Información (administrator only)
+│   ├── distill.js, local-ai.js, node-check.js
 │   └── paths.js            data location and environment variables
 ├── bin/
 │   ├── install.js          register / unregister in Claude Code, Codex and Cursor
@@ -792,7 +1024,8 @@ agents-ram/
 │   ├── library.js          global skills and agents from the terminal
 │   ├── desktop.js          Linux desktop app: systemd service, top-bar icon, app launcher
 │   ├── tags.js             named projects (tags) from the terminal
-│   ├── team.js             team: connect, publish, invite, join, pull
+│   ├── team.js             team: connect, publish, invite, join, sync, locate
+│   ├── delegate.js         agent_delegate from the terminal
 │   ├── search.js           terminal search
 │   ├── viewer.js           dashboard server
 │   └── backfill-embeddings.js, prune.js, scrub.js, export-obsidian.js
@@ -838,8 +1071,12 @@ library (with a temporary home, so your clients are never touched).
 - Cursor cannot receive memory per prompt, only at session start and through MCP (see
   [Supported clients](#supported-clients)).
 - Retention is opt-in and has no UI.
-- Ideas: a systemd user service for the dashboard, more clients (any agent with hooks or MCP can
-  be adapted in `lib/hook-io.js`), and a pruning view in the dashboard.
+- Team sync is manual by design: changes reach teammates when both sides press **Sincronizar**.
+- The desktop app (systemd service and top-bar icon) is Linux only.
+- Codex subagents do not show in the **Agentes** panel (only its leader session): Codex has no
+  subagent hooks.
+- Ideas: more clients (any agent with hooks or MCP can be adapted in `lib/hook-io.js`) and a
+  pruning view in the dashboard.
 
 ## License
 
