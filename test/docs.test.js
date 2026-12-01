@@ -121,6 +121,46 @@ test('documentos de los agentes: explorador, edición y sincronización manual c
   assert.strictEqual((await A.docs.sync('miapp', admin.opts)).deleted, 1);
   assert.ok(!fs.existsSync(path.join(root, 'backend', '.ai', 'reviews', 'REVIEW-1.md')));
 
+  // La carpeta del proyecto cambia en el PC de Ana (con registros antiguos, sin el
+  // archivo anotado): los documentos que faltan en la nueva no son borrados; se bajan.
+  B = as(ana);
+  const st = B.team.readState();
+  for (const s of Object.values(st.docs[p.id])) delete s.abs;
+  B.team.writeState(st);
+  const moved = path.join(ana.home, 'Documentos', 'MIAPP');
+  fakeRepo(path.join(moved, 'backend'), 'https://github.com/toc/miapp.api.git');
+  B.team.locate('miapp', moved, ana.opts);
+  const lm = B.docs.list('miapp', ana.opts).docs;
+  assert.ok(!lm.some((d) => d.status === 'deleted-here'), JSON.stringify(lm.map((d) => [d.key, d.status])));
+  const sm = await B.docs.sync('miapp', ana.opts);
+  assert.deepStrictEqual([sm.pushed, sm.pulled], [0, 3], 'no borra nada del equipo y baja SPEC, ADR y PLAN');
+  assert.strictEqual(B.docs.read('miapp', '.ai/specs/SPEC-1.md', ana.opts).abs, path.join(moved, '.ai', 'specs', 'SPEC-1.md'));
+  assert.ok(B.docs.list('miapp', ana.opts).docs.every((d) => d.status === 'synced'));
+  A = as(admin);
+  assert.strictEqual((await A.docs.sync('miapp', admin.opts)).deleted, 0);
+
+  // Otra mudanza, a una carpeta que ya trae copias: la igual se adopta, la distinta
+  // no se sube sola (no pisa la del equipo) y queda en conflicto; la que falta se baja.
+  B = as(ana);
+  const moved2 = path.join(ana.home, 'trabajo', 'miapp');
+  fakeRepo(path.join(moved2, 'backend'), 'https://github.com/toc/miapp.api.git');
+  write(path.join(moved2, '.ai', 'specs', 'SPEC-1.md'), '# SPEC-1\n\nversión vieja de otro clon');
+  write(path.join(moved2, '.ai', 'decisions', 'ADR-1.md'), fs.readFileSync(path.join(moved, '.ai', 'decisions', 'ADR-1.md'), 'utf-8'));
+  B.team.locate('miapp', moved2, ana.opts);
+  const l2 = Object.fromEntries(B.docs.list('miapp', ana.opts).docs.map((d) => [d.key, d.status]));
+  assert.deepStrictEqual(l2, { '.ai/decisions/ADR-1.md': 'synced', '.ai/specs/SPEC-1.md': 'other-copy', 'backend/.ai/plans/PLAN-1.md': 'remote' });
+  const s2m = await B.docs.sync('miapp', ana.opts);
+  assert.deepStrictEqual([s2m.pushed, s2m.pulled, s2m.conflicts], [0, 1, ['.ai/specs/SPEC-1.md']]);
+  B.docs.resolve('miapp', '.ai/specs/SPEC-1.md', 'theirs', ana.opts);
+  assert.match(fs.readFileSync(path.join(moved2, '.ai', 'specs', 'SPEC-1.md'), 'utf-8'), /2FA/);
+  // De vuelta a la carpeta anterior: todo sigue sincronizado, sin subir ni borrar nada.
+  B.team.locate('miapp', moved, ana.opts);
+  assert.ok(B.docs.list('miapp', ana.opts).docs.every((d) => d.status === 'synced'));
+  const s3m = await B.docs.sync('miapp', ana.opts);
+  assert.deepStrictEqual([s3m.pushed, s3m.pulled, s3m.deleted], [0, 0, 0]);
+  A = as(admin);
+  assert.match(fs.readFileSync(path.join(root, '.ai', 'specs', 'SPEC-1.md'), 'utf-8'), /2FA/, 'la copia vieja no pisó la del equipo');
+
   // Un lector recibe pero no sube.
   const invL = await A.team.createInvite({ role: 'viewer', projectIds: [p.id] });
   const luis = person('luis');

@@ -229,6 +229,7 @@
     remote: [ic('cloud'), 'En el equipo: llega al sincronizar'],
     'missing-folder': [ic('triangle-alert'), 'En el equipo, pero su repo no está clonado en este PC'],
     'deleted-here': [ic('trash-2'), 'Borrado aquí: se borra del equipo al sincronizar'],
+    'other-copy': [ic('circle-alert'), 'Copia de otra carpeta, distinta a la sincronizada: al sincronizar se compara con la del equipo y no se sube sola'],
   };
 
   async function loadTree(tag) {
@@ -239,7 +240,7 @@
     try { data = await api('GET', `/api/docs?tag=${encodeURIComponent(tag)}`); } catch (e) { body.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; return; }
     state.docTrees = state.docTrees || {};
     state.docTrees[tag] = data;
-    const pending = data.docs.filter((d) => ['edited', 'new', 'remote', 'deleted-here', 'conflict'].includes(d.status)).length;
+    const pending = data.docs.filter((d) => ['edited', 'new', 'remote', 'deleted-here', 'conflict', 'other-copy'].includes(d.status)).length;
     // Árbol por carpetas a partir de las claves (p. ej. backend/.ai/plans/PLAN-1.md).
     const root = { dirs: new Map(), files: [] };
     for (const d of data.docs) {
