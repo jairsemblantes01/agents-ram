@@ -8,6 +8,32 @@ const assert = require('node:assert');
 
 const d = require('../lib/delegate');
 
+function withEnv(vars, fn) {
+  const prev = {};
+  for (const k of Object.keys(vars)) {
+    prev[k] = Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined;
+    if (vars[k] === undefined) delete process.env[k];
+    else process.env[k] = vars[k];
+  }
+  try {
+    return fn();
+  } finally {
+    for (const k of Object.keys(vars)) {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    }
+  }
+}
+
+function values(args, flag) {
+  const found = [];
+  for (let i = 0; i < args.length; i++) if (args[i] === flag) found.push(args[i + 1]);
+  return found.join(',');
+}
+
+const GROK_TOOLS = ['read_file', 'hashline_read', 'grep', 'hashline_grep', 'list_dir'];
+const GROK_DENY = ['search_tool', 'use_tool', 'CallMcpTool', 'GetMcpTools', 'FetchMcpResource', 'ListMcpResources'];
+
 test('Cursor: lectura en modo ask; escritura con --force; la sesión se retoma', () => {
   const read = d.argsFor('cursor', { model: 'm', mode: 'read', cwd: '/w', prompt: 'P' });
   assert.ok(read.includes('--mode') && read[read.indexOf('--mode') + 1] === 'ask');
@@ -38,7 +64,7 @@ test('las instrucciones dicen el modo y prohíben delegar otra vez', () => {
   assert.throws(() => d.roleInstructions('cursor', '../etc/passwd'), /Rol no válido/);
 });
 
-test('el resultado se lee de la última línea JSON', () => {
+test('el resultado se lee del último objeto JSON', () => {
   const out = 'ruido\n{"type":"result","result":"hola","session_id":"s1","is_error":false}\n';
   assert.deepEqual(d.parseResult(out), { type: 'result', result: 'hola', session_id: 's1', is_error: false });
   assert.equal(d.parseResult('nada'), null);
@@ -60,5 +86,227 @@ test('quien recibe una delegación no puede delegar; sin la CLI, un error claro'
     if (prev.depth === undefined) delete process.env[d.DEPTH_VAR]; else process.env[d.DEPTH_VAR] = prev.depth;
     process.env.PATH = prev.path;
     process.env.HOME = prev.home;
+  }
+});
+
+test('CA-01: --version con grok arma el protocolo headless en lectura y escritura', () => {
+  const real = 'grok 2.0.13 (c886b8920efa, public 1.0.104) [unified]\n';
+  assert.equal(d.flavorFromVersion({ code: 0, out: real, err: '' }), 'grok');
+  assert.equal(d.flavorFromVersion({ code: 0, out: '', err: 'GROK x' }), 'grok');
+  const read = d.argsFor('cursor', { flavor: 'grok', model: 'm', mode: 'read', cwd: '/w', prompt: 'P' });
+  const write = d.argsFor('cursor', { flavor: 'grok', model: 'm', mode: 'write', cwd: '/w', prompt: 'P' });
+  for (const a of [read, write]) {
+    assert.ok(a.includes('-p'));
+    assert.equal(a[a.indexOf('--output-format') + 1], 'json');
+    assert.ok(a.includes('--always-approve'));
+    assert.equal(a[a.indexOf('--cwd') + 1], '/w');
+    assert.equal(a[a.indexOf('--model') + 1], 'm');
+    assert.equal(a.at(-1), 'P');
+    for (const flag of ['--trust', '--workspace', '--force', '--mode']) assert.ok(!a.includes(flag));
+  }
+  assert.deepEqual(read, [
+    '-p', '--output-format', 'json', '--cwd', '/w', '--model', 'm', '--always-approve',
+    '--tools', GROK_TOOLS.join(','), '--disallowed-tools', GROK_DENY.join(','), 'P',
+  ]);
+  assert.deepEqual(write, [
+    '-p', '--output-format', 'json', '--cwd', '/w', '--model', 'm', '--always-approve', 'P',
+  ]);
+});
+
+test('CA-02: sin grok, sonda fallida o código distinto de 0 se quedan los flags de Cursor', () => {
+  assert.equal(d.flavorFromVersion({ code: 0, out: '2025.11.25-abc' }), 'cursor');
+  assert.equal(d.flavorFromVersion({ code: 1, out: 'grok 2' }), 'cursor');
+  assert.equal(d.flavorFromVersion(null), 'cursor');
+  const read = d.argsFor('cursor', { flavor: 'cursor', model: 'm', mode: 'read', cwd: '/w', prompt: 'P' });
+  const write = d.argsFor('cursor', { flavor: 'cursor', model: 'm', mode: 'write', cwd: '/w', prompt: 'P', sessionId: 'abc' });
+  assert.deepEqual(read, ['-p', '--output-format', 'json', '--trust', '--workspace', '/w', '--model', 'm', '--mode', 'ask', 'P']);
+  assert.deepEqual(write, ['-p', '--output-format', 'json', '--trust', '--workspace', '/w', '--model', 'm', '--force', '--resume', 'abc', 'P']);
+  for (const a of [read, write]) {
+    for (const flag of ['--always-approve', '--cwd', '--tools', '--disallowed-tools']) assert.ok(!a.includes(flag));
+  }
+});
+
+test('CA-03: la lectura de Grok usa el conjunto cerrado de herramientas', () => {
+  const a = d.argsFor('cursor', { flavor: 'grok', model: 'm', mode: 'read', cwd: '/w', prompt: 'P' });
+  const tools = new Set(values(a, '--tools').split(','));
+  assert.deepEqual(tools, new Set(GROK_TOOLS));
+  const deny = values(a, '--disallowed-tools');
+  for (const name of GROK_DENY) assert.ok(deny.includes(name));
+  for (const name of ['run_terminal_cmd', 'run_terminal_command', 'search_replace', 'hashline_edit', 'write', 'web_search', 'web_fetch']) {
+    assert.ok(!tools.has(name));
+  }
+  const denied = new Set(deny.split(','));
+  for (const name of tools) assert.ok(!denied.has(name));
+});
+
+test('CA-04: la escritura de Grok aprueba y no abre otra carpeta ni la allowlist', () => {
+  const a = d.argsFor('cursor', { flavor: 'grok', model: 'm', mode: 'write', cwd: '/w', prompt: 'P' });
+  assert.ok(a.includes('--always-approve'));
+  for (const flag of ['--tools', '--disallowed-tools', '--add-dir', '--allow', '--trust', '--workspace', '--force', '--mode']) {
+    assert.ok(!a.includes(flag));
+  }
+});
+
+test('CA-05: Grok reanuda con --resume y la carpeta va en --cwd', () => {
+  for (const mode of ['read', 'write']) {
+    const a = d.argsFor('cursor', { flavor: 'grok', model: 'm', mode, cwd: '/w', prompt: 'P', sessionId: 'abc' });
+    assert.equal(a[a.indexOf('--resume') + 1], 'abc');
+    assert.equal(a[a.indexOf('--cwd') + 1], '/w');
+    assert.ok(!a.includes('--session-id') && !a.includes('-s'));
+    assert.equal(a.at(-1), 'P');
+    assert.ok(!d.argsFor('cursor', { flavor: 'grok', model: 'm', mode, cwd: '/w', prompt: 'P' }).includes('--resume'));
+    assert.ok(!d.argsFor('cursor', { flavor: 'grok', model: 'm', mode, cwd: '/w', prompt: 'P', sessionId: '' }).includes('--resume'));
+  }
+});
+
+test('CA-06: el defecto de Grok es grok-4.7-high, salvo variable o modelo explícito', () => {
+  withEnv({ AGENTS_RAM_CURSOR_MODEL: undefined }, () => {
+    assert.equal(d.modelFor('cursor', 'grok'), 'grok-4.7-high');
+    assert.equal(d.modelFor('cursor', 'grok', ''), 'grok-4.7-high');
+    assert.equal(d.modelFor('cursor', 'grok', 'cursor-grok-4.6-high'), 'cursor-grok-4.6-high');
+  });
+  withEnv({ AGENTS_RAM_CURSOR_MODEL: 'otro' }, () => {
+    assert.equal(d.modelFor('cursor', 'grok'), 'otro');
+    assert.equal(d.modelFor('cursor', 'grok', 'cursor-grok-4.6-high'), 'cursor-grok-4.6-high');
+  });
+  assert.equal(d.DEFAULT_MODELS.grok, 'grok-4.7-high');
+});
+
+test('CA-07: la CLI de Cursor sigue en cursor-grok-4.6-high y Claude en sonnet', () => {
+  withEnv({ AGENTS_RAM_CURSOR_MODEL: undefined, AGENTS_RAM_CLAUDE_MODEL: undefined }, () => {
+    assert.equal(d.modelFor('cursor', 'cursor'), 'cursor-grok-4.6-high');
+    assert.equal(d.modelFor('cursor', undefined), 'cursor-grok-4.6-high');
+    assert.equal(d.modelFor('claude', null), 'sonnet');
+  });
+  withEnv({ AGENTS_RAM_CURSOR_MODEL: 'otro' }, () => {
+    assert.equal(d.modelFor('cursor', 'cursor'), 'otro');
+    assert.equal(d.modelFor('cursor', undefined), 'otro');
+  });
+  withEnv({ AGENTS_RAM_CLAUDE_MODEL: undefined }, () => {
+    assert.equal(d.modelFor('claude', null, 'opus'), 'opus');
+  });
+});
+
+test('CA-09: un objeto pretty-printed se lee entero, también con llaves dentro de cadenas', () => {
+  const fixtureA = [
+    'ruido { con llave a mitad de línea',
+    '{',
+    '  "type": "result",',
+    '  "subtype": "success",',
+    '  "is_error": false,',
+    '  "result": "informe",',
+    '  "session_id": "abc123",',
+    '  "usage": {',
+    '    "input_tokens": 1,',
+    '    "server_tool_use": { "web_search_requests": 0 }',
+    '  }',
+    '}',
+    'fin',
+  ].join('\n');
+  const parsed = d.parseResult(fixtureA);
+  assert.equal(parsed.result, 'informe');
+  assert.equal(parsed.session_id, 'abc123');
+  const ok = d.classify({ code: 0, out: fixtureA, err: '' });
+  assert.deepEqual(ok, { ok: true, text: 'informe', sessionId: 'abc123' });
+  assert.equal(ok.why, undefined);
+  assert.ok(!String(ok.why || '').includes('terminó con código 0'));
+  const fixtureB = `{ sin cerrar\n${JSON.stringify({
+    type: 'result', is_error: false, result: 'llaves } { y "comillas"\nsalto', session_id: 'b',
+  }, null, 2)}`;
+  assert.equal(d.parseResult(fixtureB).result, 'llaves } { y "comillas"\nsalto');
+});
+
+test('CA-10: type error es fallo y el mensaje es el del objeto', () => {
+  const out = JSON.stringify({ type: 'error', message: "Couldn't start session: x" });
+  for (const code of [0, 1]) {
+    const c = d.classify({ code, out, err: '' });
+    assert.equal(c.ok, false);
+    assert.match(c.why, /Couldn't start session: x/);
+  }
+});
+
+test('CA-11: is_error true devuelve el result; sin is_error no hay éxito', () => {
+  const c = d.classify({
+    code: 0,
+    out: JSON.stringify({ type: 'result', is_error: true, result: 'falló el turno' }),
+    err: '',
+  });
+  assert.equal(c.ok, false);
+  assert.match(c.why, /falló el turno/);
+  const missing = d.classify({
+    code: 0,
+    out: JSON.stringify({ type: 'result', result: 'x' }),
+    err: '',
+  });
+  assert.equal(missing.ok, false);
+});
+
+test('CA-12: permission required con código 0 es error', () => {
+  const c = d.classify({
+    code: 0,
+    out: JSON.stringify({ type: 'result', is_error: false, result: 'texto', session_id: 's' }),
+    err: 'permission required: Edit calc.py was not run, as a headless run cannot ask for approval',
+  });
+  assert.equal(c.ok, false);
+  assert.match(c.why, /permission required/);
+});
+
+test('CA-13: otra advertencia no anula el éxito; el código no manda', () => {
+  const out = JSON.stringify({ type: 'result', is_error: false, result: 'listo', session_id: 's' });
+  const warn = d.classify({ code: 0, out, err: 'warning: --tools entry "Read" names no tool' });
+  assert.equal(warn.ok, true);
+  assert.equal(warn.text, 'listo');
+  const nonzero = d.classify({ code: 1, out, err: '' });
+  assert.equal(nonzero.ok, true);
+  assert.equal(nonzero.text, 'listo');
+  const boom = d.classify({ code: 1, out: 'no', err: 'boom' });
+  assert.equal(boom.ok, false);
+  assert.match(boom.why, /boom/);
+});
+
+test('CA-14: stdout ilegible y stderr vacío conservan «terminó con código 0»', () => {
+  const c = d.classify({ code: 0, out: 'no es json', err: '' });
+  assert.equal(c.ok, false);
+  assert.equal(c.why, 'terminó con código 0');
+});
+
+test('CA-15: la salida real de Claude se clasifica igual y flavor no le cambia los argumentos', () => {
+  const ok = d.classify({
+    code: 0,
+    out: '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"c1"}\n',
+    err: '',
+  });
+  assert.deepEqual(ok, { ok: true, text: 'ok', sessionId: 'c1' });
+  const bad = d.classify({
+    code: 0,
+    out: '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}',
+    err: '',
+  });
+  assert.equal(bad.ok, false);
+  assert.match(bad.why, /boom/);
+  const fields = { model: 'sonnet', mode: 'read', prompt: 'P', cwd: '/w', sessionId: 'abc' };
+  assert.deepEqual(d.argsFor('claude', { ...fields, flavor: 'grok' }), d.argsFor('claude', fields));
+  assert.deepEqual(
+    d.argsFor('claude', { ...fields, mode: 'write', flavor: 'grok' }),
+    d.argsFor('claude', { ...fields, mode: 'write' }),
+  );
+});
+
+test('RNF-02: la sonda reconoce grok y resuelve null si el plazo vence', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-ram-probe-'));
+  const ver = path.join(dir, 'ver');
+  const lento = path.join(dir, 'lento');
+  fs.writeFileSync(ver, '#!/bin/sh\necho "grok 9.9 (test)"\n');
+  fs.writeFileSync(lento, '#!/bin/sh\nexec sleep 5\n');
+  fs.chmodSync(ver, 0o755);
+  fs.chmodSync(lento, 0o755);
+  try {
+    assert.equal(d.flavorFromVersion(await d.probeVersion(ver)), 'grok');
+    const t0 = Date.now();
+    assert.equal(await d.probeVersion(lento, 200), null);
+    assert.ok(Date.now() - t0 < 2000);
+    assert.ok(d.PROBE_TIMEOUT_MS <= 10000);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
