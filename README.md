@@ -283,10 +283,10 @@ nothing. Each member can read exactly what is reported about them in *Lo que se 
 The leader agent can hand work to an agent of another client and keep deciding and verifying
 itself, for example Claude Code (Opus) asking Cursor's Grok to run QA.
 
-- `to: "cursor"` runs the Cursor CLI (`cursor-agent` or `agent`) by default, with model `cursor-grok-4.6-high`. Set `AGENTS_RAM_CURSOR_FLAVOR=grok` to speak Grok's headless protocol instead (default model `grok-4.7-high`). `AGENTS_RAM_CURSOR_MODEL` overrides that default when no `model` is passed; a `model` you pass is sent as is. `to: "claude"` uses `sonnet`.
+- `to: "cursor"` runs `cursor-agent` (or `agent`). If its `--version` says `grok` (Grok Build, the default since `cursor-agent update`), the bridge speaks Grok's headless protocol and the default model is `grok-4.7-high`; with the old Cursor CLI it stays `cursor-grok-4.6-high`. `AGENTS_RAM_CURSOR_FLAVOR=grok|cursor` forces one protocol. `AGENTS_RAM_CURSOR_MODEL` overrides that default when no `model` is passed; a `model` you pass is sent as is. `to: "claude"` uses `sonnet`.
 - `mode: "read"` (default) changes nothing; `mode: "write"` may edit project files, never commit,
-  push or deploy. In read mode on the Grok binary, MCP tools are denied (`--deny '*__*'`): a headless
-  Grok that asks for one cancels the whole run.
+  push or deploy. In read mode Grok gets no MCP tools (`--deny '*__*'`): a headless Grok that asks
+  for one cancels the whole run.
 - The delegation card joins the leader that asked for it even when `project` is a folder no leader
   works in (e.g. a scratchpad in `/tmp`): it falls back to the MCP server's folder.
 - `role` makes the delegate follow a subagent's instructions (`software-developer`,

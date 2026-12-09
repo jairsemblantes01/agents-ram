@@ -29,7 +29,7 @@ const TOOLS = [
         task: { type: 'string', description: 'La tarea, autocontenida: objetivo, archivos o alcance, criterios y qué debe devolver.' },
         mode: { type: 'string', enum: ['read', 'write'], description: 'read (por defecto): solo lee. write: puede editar archivos del proyecto (nunca commit, push ni despliegue).' },
         role: { type: 'string', description: 'Subagente cuyas instrucciones sigue: software-analyst, software-architect, software-developer, code-reviewer o software-qa.' },
-        model: { type: 'string', description: `Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Sin modelo: ${delegation.DEFAULT_MODELS.cursor} con la CLI de Cursor (el defecto); ${delegation.DEFAULT_MODELS.grok} solo si AGENTS_RAM_CURSOR_FLAVOR=grok. AGENTS_RAM_CURSOR_MODEL cambia ese defecto. ${delegation.DEFAULT_MODELS.claude} en Claude. Un modelo explícito se envía tal cual.` },
+        model: { type: 'string', description: `Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Sin modelo: ${delegation.DEFAULT_MODELS.grok} si cursor-agent es Grok Build (lo normal), ${delegation.DEFAULT_MODELS.cursor} si es la CLI antigua de Cursor; AGENTS_RAM_CURSOR_MODEL cambia ese defecto. ${delegation.DEFAULT_MODELS.claude} en Claude. Un modelo explícito se envía tal cual.` },
         session_id: { type: 'string', description: 'Para continuar una conversación anterior con ese agente (el session_id que devolvió).' },
         project: { type: 'string', description: 'Carpeta del proyecto donde trabaja. Por defecto, la carpeta de trabajo actual.' },
       },

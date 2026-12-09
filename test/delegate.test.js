@@ -106,22 +106,24 @@ test('CA-01: --version con grok arma el protocolo headless en lectura y escritur
   }
   assert.deepEqual(read, [
     '-p', '--output-format', 'json', '--cwd', '/w', '--model', 'm', '--always-approve',
-    '--tools', GROK_TOOLS.join(','), '--disallowed-tools', GROK_DENY.join(','), 'P',
+    '--tools', GROK_TOOLS.join(','), '--disallowed-tools', GROK_DENY.join(','), '--deny', d.MCP_DENY_RULE, 'P',
   ]);
   assert.deepEqual(write, [
     '-p', '--output-format', 'json', '--cwd', '/w', '--model', 'm', '--always-approve', 'P',
   ]);
 });
 
-test('por defecto se usa la CLI de Cursor; Grok solo con AGENTS_RAM_CURSOR_FLAVOR=grok', () => {
+test('protocolo según --version de cursor-agent; AGENTS_RAM_CURSOR_FLAVOR lo fuerza', () => {
   assert.equal(d.FLAVOR_VAR, 'AGENTS_RAM_CURSOR_FLAVOR');
-  withEnv({ [d.FLAVOR_VAR]: undefined }, () => {
-    assert.equal(d.cursorFlavor(), 'cursor');
-  });
-  for (const v of ['', 'cursor', 'CURSOR', 'no']) assert.equal(d.cursorFlavor(v), 'cursor');
-  assert.equal(d.cursorFlavor('grok'), 'grok');
-  assert.equal(d.cursorFlavor('  GROK  '), 'grok');
-  withEnv({ [d.FLAVOR_VAR]: 'grok' }, () => assert.equal(d.cursorFlavor(), 'grok'));
+  const grok = { code: 0, out: 'grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]\n', err: '' };
+  const cursor = { code: 0, out: '2026.12.04-3564be9\n', err: '' };
+  assert.equal(d.cursorFlavor(undefined, grok), 'grok');
+  assert.equal(d.cursorFlavor('', grok), 'grok');
+  assert.equal(d.cursorFlavor(undefined, cursor), 'cursor');
+  assert.equal(d.cursorFlavor(undefined, null), 'cursor');
+  assert.equal(d.cursorFlavor('  GROK  ', cursor), 'grok');
+  assert.equal(d.cursorFlavor('cursor', grok), 'cursor');
+  assert.equal(d.cursorFlavor('otro', grok), 'grok');
 });
 
 test('CLI de Cursor sobre el binario de Grok: en lectura se niegan las herramientas MCP (si no, cancela la ejecución)', () => {
