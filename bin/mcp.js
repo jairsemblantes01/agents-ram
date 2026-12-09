@@ -29,7 +29,7 @@ const TOOLS = [
         task: { type: 'string', description: 'La tarea, autocontenida: objetivo, archivos o alcance, criterios y qué debe devolver.' },
         mode: { type: 'string', enum: ['read', 'write'], description: 'read (por defecto): solo lee. write: puede editar archivos del proyecto (nunca commit, push ni despliegue).' },
         role: { type: 'string', description: 'Subagente cuyas instrucciones sigue: software-analyst, software-architect, software-developer, code-reviewer o software-qa.' },
-        model: { type: 'string', description: `Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Sin modelo: ${delegation.DEFAULT_MODELS.grok} si el binario de cursor es Grok, ${delegation.DEFAULT_MODELS.cursor} si es la CLI de Cursor (AGENTS_RAM_CURSOR_MODEL cambia ese defecto); ${delegation.DEFAULT_MODELS.claude} en Claude. Un modelo explícito se envía tal cual.` },
+        model: { type: 'string', description: `Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Sin modelo: ${delegation.DEFAULT_MODELS.cursor} con la CLI de Cursor (el defecto); ${delegation.DEFAULT_MODELS.grok} solo si AGENTS_RAM_CURSOR_FLAVOR=grok. AGENTS_RAM_CURSOR_MODEL cambia ese defecto. ${delegation.DEFAULT_MODELS.claude} en Claude. Un modelo explícito se envía tal cual.` },
         session_id: { type: 'string', description: 'Para continuar una conversación anterior con ese agente (el session_id que devolvió).' },
         project: { type: 'string', description: 'Carpeta del proyecto donde trabaja. Por defecto, la carpeta de trabajo actual.' },
       },
@@ -126,7 +126,7 @@ function byBranch(rows, branch, project) {
 const handlers = {
   async agent_delegate({ to, task, mode, role, model, session_id, project }) {
     const from = { claude: 'Claude Code', cursor: 'Cursor', codex: 'Codex' }[state.source] || state.source;
-    const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), from, fromClient: state.source });
+    const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), leaderCwd: process.cwd(), from, fromClient: state.source });
     return [
       `${to === 'cursor' ? 'Cursor' : 'Claude Code'} · ${r.model} · ${r.mode === 'write' ? 'escritura' : 'lectura'} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? ` · session_id ${r.sessionId}` : ''}`,
       r.mode === 'write' ? 'Verifica lo que dice antes de darlo por hecho (git diff, pruebas).' : '',

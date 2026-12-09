@@ -113,6 +113,27 @@ test('CA-01: --version con grok arma el protocolo headless en lectura y escritur
   ]);
 });
 
+test('por defecto se usa la CLI de Cursor; Grok solo con AGENTS_RAM_CURSOR_FLAVOR=grok', () => {
+  assert.equal(d.FLAVOR_VAR, 'AGENTS_RAM_CURSOR_FLAVOR');
+  withEnv({ [d.FLAVOR_VAR]: undefined }, () => {
+    assert.equal(d.cursorFlavor(), 'cursor');
+  });
+  for (const v of ['', 'cursor', 'CURSOR', 'no']) assert.equal(d.cursorFlavor(v), 'cursor');
+  assert.equal(d.cursorFlavor('grok'), 'grok');
+  assert.equal(d.cursorFlavor('  GROK  '), 'grok');
+  withEnv({ [d.FLAVOR_VAR]: 'grok' }, () => assert.equal(d.cursorFlavor(), 'grok'));
+});
+
+test('CLI de Cursor sobre el binario de Grok: en lectura se niegan las herramientas MCP (si no, cancela la ejecución)', () => {
+  const read = d.argsFor('cursor', { flavor: 'cursor', model: 'm', mode: 'read', cwd: '/w', prompt: 'P', unified: true });
+  assert.equal(read[read.indexOf('--deny') + 1], d.MCP_DENY_RULE);
+  assert.equal(read.at(-1), 'P');
+  // Escritura (--force aprueba todo) y la CLI real de Cursor (no conoce --deny): sin cambios.
+  assert.ok(!d.argsFor('cursor', { flavor: 'cursor', model: 'm', mode: 'write', cwd: '/w', prompt: 'P', unified: true }).includes('--deny'));
+  assert.ok(!d.argsFor('cursor', { flavor: 'cursor', model: 'm', mode: 'read', cwd: '/w', prompt: 'P' }).includes('--deny'));
+  assert.match(d.buildPrompt({ task: 't', mode: 'read', to: 'cursor' }), /No uses herramientas MCP/);
+});
+
 test('CA-02: sin grok, sonda fallida o código distinto de 0 se quedan los flags de Cursor', () => {
   assert.equal(d.flavorFromVersion({ code: 0, out: '2025.11.25-abc' }), 'cursor');
   assert.equal(d.flavorFromVersion({ code: 1, out: 'grok 2' }), 'cursor');

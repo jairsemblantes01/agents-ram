@@ -124,6 +124,13 @@ test('delegación de agent_delegate: queda unida al líder que la pidió, aunque
   // Sin líder del cliente en esa carpeta (ni arriba ni abajo): sin padre.
   const lone = runs.delegationStarted(db, { to: 'cursor', model: 'm', mode: 'read', task: 't', cwd: '/d/otro', fromClient: 'claude' });
   assert.equal(runs.get(db, lone).parent_key, null);
+  // Trabaja en una carpeta ajena (el scratchpad en /tmp), pero el servidor MCP corre en la
+  // del líder: se une a él por leaderCwd.
+  const scratch = runs.delegationStarted(db, { to: 'cursor', model: 'm', mode: 'read', task: 't', cwd: '/tmp/claude-1000/s/1/scratchpad/hk', leaderCwd: '/d/snai', fromClient: 'claude' });
+  assert.equal(runs.get(db, scratch).parent_key, 'lead:claude:SN');
+  // La carpeta de trabajo sigue mandando si tiene su propio líder.
+  const own = runs.delegationStarted(db, { to: 'cursor', model: 'm', mode: 'read', task: 't', cwd: '/d/marca', leaderCwd: '/d/snai', fromClient: 'claude' });
+  assert.equal(runs.get(db, own).parent_key, 'lead:claude:OTRO');
 });
 
 test('mismo proyecto: la carpeta exacta, luego la más cercana que la contiene, luego la de dentro; nunca $HOME', () => {
