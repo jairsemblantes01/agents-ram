@@ -88,6 +88,10 @@ test('instrucciones del equipo: se añaden a los CLAUDE.md/AGENTS.md existentes,
   assert.match(c1, /`orquestador-desarrollo` y sus subagentes \(`software-developer`, `code-reviewer`\)/, 'solo los agentes que existen');
   assert.doesNotMatch(c1, /software-qa|herramientas-del-equipo/);
   assert.match(c1, /memory_save/);
+  // Los documentos van en la carpeta del proyecto (fuera del repo), con ruta relativa.
+  assert.match(c1, /en `\.\.\/\.ai\/`/, 'desde el repo apunta a ../.ai/');
+  assert.match(c1, /Nunca crees `\.ai\/` dentro de un repo/);
+  assert.doesNotMatch(c1, new RegExp(ana.home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'sin rutas locales en un archivo del repo');
   assert.match(fs.readFileSync(agentsMd, 'utf-8'), /agents-code:start/);
   // No se crea en repos que no lo tenían, ni se duplica al sincronizar otra vez.
   assert.ok(!fs.existsSync(path.join(path.dirname(repo), 'CLAUDE.md')));
@@ -103,6 +107,7 @@ test('instrucciones del equipo: se añaden a los CLAUDE.md/AGENTS.md existentes,
   });
   assert.match(out, /proyecto «bio» del equipo «TOC»/);
   assert.match(out, /orquestador-desarrollo/);
+  assert.ok(out.includes(`${path.dirname(repo)}${path.sep}.ai/`), 'al iniciar sesión, la ruta absoluta del .ai/ de la carpeta del proyecto');
 
   // Apagarlo las quita; volver a encenderlo las pone.
   B.team.setProjectInstructions(false);
@@ -115,4 +120,13 @@ test('instrucciones del equipo: se añaden a los CLAUDE.md/AGENTS.md existentes,
   B.team.leave(ana.opts);
   assert.strictEqual(fs.readFileSync(claudeMd, 'utf-8'), '# API de bio\n\nUsa pnpm.\n');
   assert.strictEqual(fs.readFileSync(agentsMd, 'utf-8'), '# Reglas\n- Sin console.log\n');
+});
+
+test('docsFrom: ruta al .ai/ de la carpeta del proyecto sin rutas locales', () => {
+  const { docsFrom } = require('../lib/project-instructions');
+  assert.strictEqual(docsFrom('/a/bio', '/a/bio'), '.ai/');
+  assert.strictEqual(docsFrom('/a/bio/api', '/a/bio'), '../.ai/');
+  assert.strictEqual(docsFrom('/a/bio/x/api', '/a/bio'), '../../.ai/');
+  assert.strictEqual(docsFrom('/z/api', '/a/bio'), '.ai/ de la carpeta del proyecto');
+  assert.strictEqual(docsFrom('/a/bio', null), '.ai/');
 });

@@ -50,7 +50,10 @@ function teamInstructions(db, projectPath) {
     if (!cfg || !pinst.enabled(cfg)) return null;
     const names = new Set(tagsFor(db, projectPath).map((t) => t.tag.toLowerCase()));
     const p = (team.readState().projects || []).find((x) => names.has(x.name.toLowerCase()));
-    return p ? pinst.text(p.name, cfg.hubName || 'equipo') : null;
+    if (!p) return null;
+    let docs = '.ai/';
+    try { docs = `${require('path').join(team.projectFolder(p, db, cfg), '.ai')}/`; } catch { /* sin carpeta: relativa */ }
+    return pinst.text(p.name, cfg.hubName || 'equipo', undefined, { docs });
   } catch { return null; }
 }
 

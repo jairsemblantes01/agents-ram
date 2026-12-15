@@ -183,13 +183,17 @@ keeps the repos wherever they like.
 
 ### Agent documents (`.ai/`)
 
-The agents write their work documents in `.ai/` folders: specs, plans, reviews, QA and
-decisions, in the project folder and in each repo. Each named project in **Proyectos** has a
+The agents write their work documents (specs, plans, reviews, QA, decisions, notes) in the
+`.ai/` folder of the **project folder**, the one that holds the repos and is not under git, never
+inside a repo: `biometric/.ai/`, not `biometric/api/.ai/`. Inside it, by type (`specs/`,
+`plans/`…), and what belongs to a single repo goes in a subfolder named after it
+(`specs/api/`). Only a project that is a single repo with no folder around it keeps `.ai/` at
+its root. The team instructions and the team's agents tell them so. Each named project in **Proyectos** has a
 **Documentos de los agentes** explorer to read them formatted, edit them and create new ones, and
 **Sincronizar** shares them with the team.
 
 - **Same document on every PC, whatever the path.** A document is identified by its place in the
-  project (`.ai/specs/SPEC-1.md`, `api/.ai/plans/PLAN-1.md`), not by its absolute path. Anyone can
+  project (`.ai/specs/SPEC-1.md`, `.ai/plans/api/PLAN-1.md`), not by its absolute path. Anyone can
   **move their project folder whenever they like**: the next sync brings the documents into the
   new folder, and nothing is deleted on the team.
 - **Only real deletions travel.** A document is deleted on the team only if it was deleted in
