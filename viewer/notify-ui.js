@@ -14,6 +14,17 @@
   let missing = []; // repos requeridos que faltan en este PC
   let lastToast = null; // id más alto ya avisado en esta ventana
 
+  // Novedades quitadas una a una con su ✕: solo de esta campanita (este navegador); en el
+  // hub siguen para el resto del equipo. Se guardan las últimas 500.
+  const GONE_KEY = 'agents-ram.bell-dismissed';
+  const gone = (() => { try { return new Set(JSON.parse(localStorage.getItem(GONE_KEY) || '[]')); } catch { return new Set(); } })();
+  function dismiss(id) {
+    gone.add(id);
+    try { localStorage.setItem(GONE_KEY, JSON.stringify([...gone].slice(-500))); } catch { /* sin almacenamiento */ }
+  }
+  // Lo que se muestra: de otros (o alguien que entró al equipo) y no quitado.
+  const visible = (e) => (e.user !== me || e.type === 'join') && !gone.has(e.id);
+
   function openTeam() {
     closePanel();
     if (window.AgentsTeam) window.AgentsTeam.open(admin ? 'news' : null);
@@ -44,11 +55,11 @@
       const todo = missing.length ? `<div class="bell-missing"><b>${ic('circle-alert')} Falta en este PC</b>
           ${missing.map((x) => `<div><code>${esc(x.project)}/${esc(x.path)}</code> ← ${esc(x.slug)}<code class="bell-clone">${esc(x.clone)}</code></div>`).join('')}
           <span class="proj-muted">Clónalo y sincroniza. Si ya lo tienes en otra carpeta, indícala en Equipo.</span></div>` : '';
-      const fresh = new Set(unseen.events.filter((e) => e.user !== me || e.type === 'join').map((e) => e.id));
-      const rows = all.events.filter((e) => e.user !== me || e.type === 'join').slice(0, 20);
+      const fresh = new Set(unseen.events.filter(visible).map((e) => e.id));
+      const rows = all.events.filter(visible).slice(0, 20);
       panel.innerHTML = `${todo}<div class="bell-head"><b>Novedades del equipo</b>
           ${fresh.size ? `<button type="button" class="bell-seen" data-id="${all.events[0].id}">Marcar como vistas</button>` : ''}</div>
-        ${rows.length ? `<ul>${rows.map((e) => `<li class="${fresh.has(e.id) ? 'new' : ''}"><span class="proj-muted">${esc(when(e.at))}</span> ${esc(e.summary)}</li>`).join('')}</ul>` : '<p class="lib-hint">Nada todavía.</p>'}
+        ${rows.length ? `<ul>${rows.map((e) => `<li class="${fresh.has(e.id) ? 'new' : ''}" data-id="${e.id}"><span class="proj-muted">${esc(when(e.at))}</span> ${esc(e.summary)}<button type="button" class="bell-del" data-del="${e.id}" aria-label="Quitar esta novedad" title="Quitar">${ic('x')}</button></li>`).join('')}</ul>` : '<p class="lib-hint">Nada todavía.</p>'}
         <button type="button" class="proj-link bell-all">Ver el panel del equipo</button>`;
       panel.querySelector('.bell-seen')?.addEventListener('click', async (ev) => {
         await fetch('/api/team/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: Number(ev.target.dataset.id) }) });
@@ -56,6 +67,18 @@
         openPanel();
       });
       panel.querySelector('.bell-all').addEventListener('click', openTeam);
+      panel.querySelectorAll('.bell-del').forEach((b) => b.addEventListener('click', (ev) => {
+        ev.stopPropagation(); // el <li> sale del DOM: que el clic no cierre el panel
+        dismiss(Number(b.dataset.del));
+        const li = b.closest('li');
+        li.classList.add('gone');
+        setTimeout(() => {
+          const list = li.parentElement;
+          li.remove();
+          if (list && !list.children.length) list.outerHTML = '<p class="lib-hint">Nada todavía.</p>';
+        }, 160);
+        check(); // la campanita descuenta la que se quitó
+      }));
     } catch (e) { panel.innerHTML = `<p class="lib-msg bad">${esc(e.message)}</p>`; }
   }
 
@@ -86,7 +109,7 @@
       missing = await fetch('/api/team/missing').then((x) => (x.ok ? x.json() : [])).catch(() => []);
       // Hub sin actualizar: a quien no es administrador aún no le da novedades.
       const r = await fetch('/api/team/events?unseen=1').then((x) => (x.ok ? x.json() : null)).catch(() => null) || { events: [] };
-      const others = r.events.filter((e) => e.user !== me || e.type === 'join');
+      const others = r.events.filter(visible);
       const n = others.length + missing.length;
       bell.hidden = false;
       bell.classList.toggle('warn', missing.length > 0);

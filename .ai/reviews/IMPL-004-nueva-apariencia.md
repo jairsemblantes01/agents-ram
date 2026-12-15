@@ -289,3 +289,60 @@ Visor de prueba en el puerto 4393, base en `/tmp/paso3-agents-ram/db` (borrada a
 
 ### Estado del paso
 IMPLEMENTED
+
+## Paso 5. Componentes A
+
+> Hecho por: software-developer · grok-4.7-high · Cursor · 2026-12-15
+
+### Archivos
+- `viewer/style.css`: desde el inicio hasta «Proyectos: rutas navegables y explorador» incluida. No se editó lo que empieza en «Navegación».
+
+### Cambios
+`body` queda a 12 px con la pila Inter del plan. La lectura (`.item`, `.md`, `.lib-preview`, `#lib-content`, `.proj-doc`) queda a 13 px. Las tarjetas de esta zona (`.item`, `.tag-roots li`, `.lib-drop`, `.lib-upload`, `.lib-up-row`, `.proj-sug`, `.proj-row`, `.proj-x-list li`) usan `--panel`, borde de 1 px `--border` y radio de 6 u 8 px. `.lib-editor-head` tiene `min-height: 34px`, fondo `--soft` y borde `--line2`.
+
+Los botones de Biblioteca y de `.team-page` miden 28 px, radio 5 px, borde `--border` y fondo `--panel`. `.primary` sigue en `--primary-bg` / `--primary-fg`. `.danger` usa `--danger-text`. Deshabilitado: opacidad .65. `:focus-visible` dibuja un contorno de 2 px `--focus`, también en los campos que ponían `outline: none` en `:focus`.
+
+Los campos (`select`, `input[type=search]`, subida, filtro de sugerencias y alta de carpeta) usan `--input-bg`, radio 5 px, alto 28 px y, al foco, borde `--focus`. Heredan la pila de `body`. `.tag-suggest` usa radio 6 px y `--shadow-pop`. `.lib-overlay` usa el velo `--scrim`, borde `--danger` y radio 6 px.
+
+`.lib-modes` queda segmentado a 30 px: fondo `--seg-bg`, seleccionado `--seg-on` (en claro, `rgb(229, 231, 234)`; en oscuro, `rgb(23, 26, 33)`). La especificidad `.lib .lib-modes button.on` gana a la regla de acento que sigue más abajo, fuera de este paso.
+
+### Pruebas
+`env -u AGENTS_RAM_RUN_KEY -u AGENTS_RAM_DELEGATE_DEPTH -u AGENTS_RAM_DELEGATED_FROM npm test`
+
+```
+# tests 190
+# pass 190
+# fail 0
+# duration_ms 17593.629716
+```
+
+CA-001, CA-005 y CA-012 pasan en esa corrida. El recuento sube respecto de las 185 de los pasos anteriores por pruebas que ya estaban en el árbol y que este paso no tocó.
+
+Matriz CDP (Chrome headless, puerto 9336) contra `http://127.0.0.1:4395`, anchos 1300×850, 768×900 y 390×900, temas oscuro y claro. 60 capturas, 0 con `scrollWidth > innerWidth`. Estilo medido en claro a 1300: `body` 12 px Inter, `.item` / `.md` / `.lib-preview` 13 px, botón primario 28 px `rgb(23, 25, 29)`, campo `#proj-filter` 28 px Inter, segmento activo 30 px `--seg-on`.
+
+Capturas: `/tmp/paso5-agents-ram/shots/` (`{1300|768|390}-{dark|light}-{actividad|proyectos-general|proyectos-explorador|proyectos-editor|biblioteca-lista|biblioteca-formato|biblioteca-dividida|biblioteca-codigo|biblioteca-subida|ajustes}.png` y `medidas.json`).
+
+Visor de prueba en el puerto 4395, base en `/tmp/paso5-agents-ram/db`, borrada al parar. Fixture de carpetas en `~/.local/share/paso5-agents-ram-fixture`, borrado al parar. El visor del puerto 4317 no se usó. Al terminar no quedan ni el visor de prueba ni Chrome.
+
+### Desviaciones
+- El aviso `.lib-modes-hint` es hermano de los botones. `overflow: hidden` en el contenedor lo recortaría, así que el marco de 1 px y el radio de 6 px van en los botones (sombra interior). El aviso queda fuera, con puntos suspensivos, y se oculta desde 900 px como ya hacía.
+- `.lib-drop` conserva el borde discontinuo: es la zona de soltar, no una tarjeta cerrada.
+- `.lib-overlay` sigue el diálogo de §5.5 (velo, borde `--danger`, radio 6 px, texto 13 px).
+- `#lib-name` y `#tag-name` siguen a 18 px y alto automático. Un alto fijo de 28 px recortaría el título. La cabecera usa `min-height: 34px` y crece con ese título.
+- Enlaces y filas (`.proj-back`, `.proj-link`, `.proj-x-open`, `.crumb`, `.proj-chip`, `.doc-file`, `.lib-list button`, `.tag-suggest button`) quedan en `height: auto`.
+- `.team-page button` comparte la regla de botones que vive en esta sección. El paso 6 puede afinar el resto de Equipos.
+- La regla `.lib-modes button.on` del bloque de la bóveda (fuera de alcance) sigue en el archivo. No pinta el acento porque la regla de este paso es más específica.
+- Parada del diagrama: no se dispara. `drawTree` mide `getBoundingClientRect` al dibujar, y las tarjetas de `agents-live.css` traen su propio tamaño (`flex: 0 0 236px` y `font-size` propios). Este paso no toca esa hoja. El fixture no tenía sesiones vivas, así que el árbol no se fotografió.
+- No se escribió la memoria compartida: esta delegación no usa las herramientas MCP.
+
+### Criterios de este paso
+| Criterio | Estado |
+|---|---|
+| §5.5 en el tramo asignado | Cumplido, con las desviaciones de arriba. |
+| `.lib-modes` segmentado | Cumplido. Activo en `--seg-on`, no en `--accent`. |
+| `scrollWidth <= innerWidth` | Cumplido en las 60 capturas. |
+| CA-005 | Cumplido: 190/190, sin literales nuevos. |
+| CA-015 | Cumplido en esta pasada: 190/190. |
+
+### Estado del paso
+IMPLEMENTED

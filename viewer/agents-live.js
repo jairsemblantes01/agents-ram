@@ -69,7 +69,7 @@
 
   // Rechazo del proveedor del modelo (lib/delegate.js, BLOCKED_PREFIX): no es un fallo.
   // También las de antes de este cambio, que guardaron el mensaje del proveedor tal cual.
-  const blocked = (r) => r.status === 'error' && /^Entregó: (?:Bloqueado por política del proveedor|Request blocked)|usage polic|content polic/i.test(r.last_action || '');
+  const blocked = (r) => r.status === 'error' && /^(?:Entregó|Falló): (?:Bloqueado por política del proveedor|Request blocked)|usage polic|content polic/i.test(r.last_action || '');
 
   function describe(r) {
     const [role, verb] = ROLES[r.role] || [r.role || 'Agente', 'Trabajando'];
@@ -134,7 +134,7 @@
     const mi = modelInfo(r.model);
     const d = describe(r);
     const stateIc = r.status === 'done' ? icon('check') : r.status === 'error' ? icon('x') : r.status === 'running' ? '<i></i>' : '';
-    return `<div class="ag-card ${r.status}${blocked(r) ? ' blocked' : ''}${fresh ? ' fresh' : ''}" data-key="${esc(r.key)}" style="--c: var(--m-${mi.fam})">
+    return `<div class="ag-card ${r.status}${blocked(r) ? ' blocked' : ''}${fresh ? ' fresh' : ''}" data-key="${esc(r.key)}" style="--c: var(--m-${mi.fam})" role="button" tabindex="0" aria-haspopup="dialog" aria-label="${esc(`${d.role} · ${mi.label}: ver el detalle`)}">
       <span class="ag-avatar" title="${esc(r.model || 'modelo heredado')}">${esc(mi.short)}<span class="ag-state">${stateIc}</span></span>
       <div class="ag-top"><span class="ag-role">${esc(d.role)}</span><span class="ag-model" title="${esc(r.model || '')}">${esc(mi.label)}</span><span class="ag-client">${esc(CLIENTS[r.client] || r.client || '')}</span></div>
       <div class="ag-verb">${icon(d.ic)}<span>${esc(d.doing)}</span></div>
@@ -391,5 +391,107 @@
   setOpen(startOpen);
   load();
 
-  window.AgentsLive = { open: () => setOpen(true), close: () => setOpen(false), modelInfo };
+  // --- Modal con el detalle de un agente -----------------------------------------------------
+  // Clic (o Intro) en una tarjeta: qué hace ahora, la tarea entera, sus datos y el historial
+  // de pasos (GET /api/agents-live/run). Se actualiza solo mientras el agente trabaja.
+  const STATUS = { running: 'Trabajando', idle: 'En espera', done: 'Terminó', error: 'Falló', stale: 'Sin señal' };
+  const clock = (sql) => { const t = ts(sql); return t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; };
+  const when = (sql) => { const t = ts(sql); return t ? new Date(t).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'; };
+  const dlg = document.createElement('dialog');
+  dlg.className = 'ag-modal';
+  dlg.setAttribute('aria-labelledby', 'agm-title');
+  document.body.appendChild(dlg);
+  let detailKey = null;
+  let detailTimer = null;
+  let detailData = null;
+
+  function who(x) {
+    const mi = modelInfo(x.model);
+    const [role] = ROLES[x.role] || [x.role || 'Agente'];
+    return `<button type="button" class="agm-who" data-open="${esc(x.key)}" style="--c: var(--m-${mi.fam})"><span class="agm-dot"></span>${esc(role)} · ${esc(mi.label)}<span class="agm-who-st">${esc(STATUS[x.status] || x.status || '')}</span></button>`;
+  }
+
+  function stepHtml(st) {
+    const k = actionKind(st.action);
+    const done = /^(Entregó|Falló):/.test(st.action);
+    const ic = done ? (st.action.startsWith('Falló') ? 'x' : 'check') : k ? k[0] : 'activity';
+    return `<li class="${done ? 'agm-final' : ''}"><span class="agm-step-ic">${icon(ic)}</span><time>${esc(clock(st.at))}</time><div class="agm-step">${esc(st.action)}</div></li>`;
+  }
+
+  function detailHtml(d) {
+    const r = d.run;
+    const mi = modelInfo(r.model);
+    const ds = describe(r);
+    const now = (d.log[0] && d.log[0].action) || r.last_action || '';
+    const facts = [
+      ['Cliente', CLIENTS[r.client] || r.client],
+      ['Modelo', r.model || 'heredado'],
+      r.mode ? ['Modo', r.mode === 'write' ? 'Escritura' : 'Lectura'] : null,
+      ['Proyecto', r.project_path],
+      ['Empezó', when(r.started_at)],
+      [r.status === 'running' ? 'Lleva' : 'Duró', r.status === 'running' ? dur(Date.now() + skew - ts(r.started_at)) : dur((ts(r.ended_at) || ts(r.updated_at)) - ts(r.started_at))],
+      ['Última señal', `${when(r.updated_at)}`],
+      ['Acciones', String(r.actions || 0)],
+      r.session_id ? ['Sesión', r.session_id] : null,
+    ].filter(Boolean);
+    return `<form method="dialog" class="agm-head" style="--c: var(--m-${mi.fam})">
+        <span class="ag-avatar">${esc(mi.short)}</span>
+        <div class="agm-titles"><h3 id="agm-title">${esc(ds.role)} <span class="ag-model">${esc(mi.label)}</span></h3>
+          <div class="agm-sub"><span class="agm-status ${esc(r.status)}">${esc(STATUS[r.status] || r.status)}</span>${esc(CLIENTS[r.client] || r.client || '')}</div></div>
+        <button class="agm-x" value="close" aria-label="Cerrar">${icon('x')}</button>
+      </form>
+      <div class="agm-body">
+        <section class="agm-now" style="--c: var(--m-${mi.fam})"><div class="agm-label">${icon(ds.ic)} ${esc(ds.doing)}</div>${now ? `<div class="agm-now-text">${esc(now)}</div>` : ''}</section>
+        ${r.title ? `<section><div class="agm-label">Tarea</div><div class="agm-task">${esc(r.title)}</div></section>` : ''}
+        <section><dl class="agm-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>
+        ${d.parent || d.kids.length ? `<section class="agm-rel">${d.parent ? `<div><div class="agm-label">Lo lanzó</div>${who(d.parent)}</div>` : ''}${d.kids.length ? `<div><div class="agm-label">Lanzó (${d.kids.length})</div><div class="agm-kids">${d.kids.map(who).join('')}</div></div>` : ''}</section>` : ''}
+        <section><div class="agm-label">Historial${d.log.length ? ` · ${d.log.length} paso(s), el más reciente arriba` : ''}</div>
+          ${d.log.length ? `<ol class="agm-log">${d.log.map(stepHtml).join('')}</ol>` : '<p class="agm-empty">Sin pasos guardados: este agente empezó antes de que el panel guardara el historial.</p>'}</section>
+      </div>`;
+  }
+
+  async function loadDetail() {
+    if (!detailKey) return;
+    try {
+      const res = await fetch(`/api/agents-live/run?key=${encodeURIComponent(detailKey)}`);
+      if (!res.ok) throw new Error(res.status === 404 ? 'Este agente ya no está en el registro.' : `HTTP ${res.status}`);
+      const d = await res.json();
+      const sig = JSON.stringify([d.run.status, d.run.updated_at, d.log.length, d.log[0], d.kids.map((k) => k.status)]);
+      if (detailData && sig === detailData.sig) return;
+      const scroll = dlg.querySelector('.agm-body') ? dlg.querySelector('.agm-body').scrollTop : 0;
+      detailData = { sig };
+      dlg.innerHTML = detailHtml(d);
+      const b = dlg.querySelector('.agm-body');
+      if (b) b.scrollTop = scroll;
+      clearInterval(detailTimer);
+      detailTimer = d.run.status === 'running' ? setInterval(loadDetail, OPEN_MS) : null;
+    } catch (e) {
+      dlg.innerHTML = `<form method="dialog" class="agm-head"><div class="agm-titles"><h3 id="agm-title">Agente</h3></div><button class="agm-x" value="close" aria-label="Cerrar">${icon('x')}</button></form><div class="agm-body"><p class="agm-empty">${esc(e.message)}</p></div>`;
+    }
+  }
+
+  function openDetail(key) {
+    detailKey = key;
+    detailData = null;
+    dlg.innerHTML = `<div class="agm-body"><p class="agm-empty">Cargando…</p></div>`;
+    if (!dlg.open) dlg.showModal();
+    loadDetail();
+  }
+
+  dlg.addEventListener('close', () => { clearInterval(detailTimer); detailTimer = null; detailKey = null; });
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg) { dlg.close(); return; } // clic fuera del contenido
+    const to = e.target.closest('[data-open]');
+    if (to) openDetail(to.dataset.open);
+  });
+  body.addEventListener('click', (e) => {
+    const card = e.target.closest('.ag-card[data-key]');
+    if (card) openDetail(card.dataset.key);
+  });
+  body.addEventListener('keydown', (e) => {
+    const card = e.target.closest && e.target.closest('.ag-card[data-key]');
+    if (card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDetail(card.dataset.key); }
+  });
+
+  window.AgentsLive = { open: () => setOpen(true), close: () => setOpen(false), modelInfo, detail: openDetail };
 })();

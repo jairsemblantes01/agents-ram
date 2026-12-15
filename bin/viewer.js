@@ -467,6 +467,16 @@ async function onRequest(req, res) {
     const tag = url.searchParams.get('tag') || null;
 
     // Panel «Agentes»: quién trabaja ahora en cada proyecto, con qué modelo y haciendo qué.
+    if (url.pathname === '/api/usage') {
+      const data = await require('../lib/usage').collect({ fresh: url.searchParams.has('fresh') });
+      return sendJson(res, 200, data);
+    }
+
+    if (url.pathname === '/api/agents-live/run') {
+      const d = require('../lib/agent-runs').detail(db, url.searchParams.get('key') || '');
+      return d ? sendJson(res, 200, d) : sendJson(res, 404, { error: 'No encontré ese agente' });
+    }
+
     if (url.pathname === '/api/agents-live') {
       const runs = require('../lib/agent-runs').live(db, { minutes: Number(url.searchParams.get('minutes')) || 30 });
       const tags = listTags(db);

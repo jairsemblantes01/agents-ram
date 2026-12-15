@@ -1,4 +1,5 @@
-// Pie de la barra: tema (Sistema → Claro → Oscuro) y contraer / expandir.
+// Tema (Sistema → Claro → Oscuro), al pie de la barra, y contraer / expandir la barra,
+// en la cabecera a la izquierda del título.
 // No cambia de vista. El estado vive en theme-init.js.
 (() => {
   const themeBtn = document.getElementById('theme-btn');
@@ -17,11 +18,11 @@
 
   function paintNav() {
     const on = window.agentsNav.collapsed();
-    const text = on ? 'Expandir' : 'Contraer';
+    const text = on ? 'Expandir la barra lateral' : 'Contraer la barra lateral';
     collapseBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
     collapseBtn.setAttribute('aria-label', text);
     collapseBtn.title = text;
-    collapseBtn.innerHTML = `${window.ic(on ? 'panel-left-open' : 'panel-left-close')}<span class="tab-label">${text}</span>`;
+    collapseBtn.innerHTML = window.ic(on ? 'panel-left-open' : 'panel-left-close');
   }
 
   themeBtn.addEventListener('click', () => {

@@ -89,7 +89,9 @@ test('CA-012: el inventario de DOM de PLAN-004 §3 sigue en index.html', () => {
   assert.equal(nav.includes('id="bell-btn"'), false);
   assert.match(nav, /class="side-foot"/);
   assert.match(nav, /id="theme-btn"/);
-  assert.match(nav, /id="collapse-btn"/);
+  // Contraer la barra: en la cabecera, antes del título, no al pie de la barra.
+  assert.equal(nav.includes('id="collapse-btn"'), false);
+  assert.ok(header.indexOf('id="collapse-btn"') !== -1 && header.indexOf('id="collapse-btn"') < header.indexOf('id="view-title"'));
   const shellAt = html.indexOf('src="/shell.js"');
   const navAt = html.indexOf('src="/nav.js"');
   assert.ok(shellAt !== -1 && navAt !== -1 && shellAt < navAt);

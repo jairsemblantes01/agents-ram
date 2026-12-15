@@ -12,6 +12,7 @@
 </head>
 <body>
   <header>
+    <button id="collapse-btn" class="nav-toggle" type="button" aria-pressed="false" aria-label="Contraer la barra lateral" title="Contraer la barra lateral"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#panel-left-close"></use></svg></button>
     <h1 id="view-title" class="view-title">Proyectos</h1>
     <div class="controls">
       <select id="project-select"><option value="">Todos los proyectos</option></select>
@@ -56,7 +57,6 @@
     <div class="side-spacer"></div>
     <div class="side-foot">
       <button id="theme-btn" class="side-btn" type="button" aria-label="Tema: Sistema" title="Tema: Sistema"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#sun-moon"></use></svg><span class="tab-label">Tema: Sistema</span></button>
-      <button id="collapse-btn" class="side-btn" type="button" aria-pressed="false" aria-label="Contraer" title="Contraer"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#panel-left-close"></use></svg><span class="tab-label">Contraer</span></button>
     </div>
   </nav>
 
@@ -306,6 +306,7 @@
   <script src="/reports-ui.js"></script>
   <script src="/presence-ui.js"></script>
   <script src="/notify-ui.js"></script>
+  <script src="/usage-ui.js"></script>
   <script src="/settings.js"></script>
   <script src="/sync-all.js"></script>
   <script src="/console.js"></script>

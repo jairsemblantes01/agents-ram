@@ -18,6 +18,10 @@
   --ag-warn: #f0b429;
   --ag-on-ok: #06210f;
   --ag-panel-bg: color-mix(in srgb, var(--panel) 94%, #000);
+  --ag-fade: #ffffff;
+  --ag-sweep-hi: rgba(255, 255, 255, .75);
+  --ag-backdrop: rgba(4, 6, 10, .6);
+  --ag-ink: #0d0f12;
 }
 
 :root[data-theme="light"] {
@@ -37,6 +41,10 @@
   --ag-warn: #b7791f;
   --ag-on-ok: #ffffff;
   --ag-panel-bg: color-mix(in srgb, var(--panel) 94%, var(--text));
+  --ag-fade: #ffffff;
+  --ag-sweep-hi: rgba(255, 255, 255, .75);
+  --ag-backdrop: rgba(10, 12, 16, .45);
+  --ag-ink: #0d0f12;
 }
 /* @end-tokens */
 
@@ -63,9 +71,9 @@
 }
 .agents-panel[hidden] { display: flex; transform: translateX(105%); opacity: 0; pointer-events: none; visibility: hidden; transition: transform .22s ease-in, opacity .2s, visibility 0s .22s; }
 @media (min-width: 1400px) {
-  body.agents-open { padding-right: var(--ag-w); }
-  /* Acoplado: el panel ocupa todo el alto, sin dejar la esquina de la cabecera vacía. */
-  body.agents-open .agents-panel { top: 0; }
+  /* Acoplado: la cabecera sigue ocupando todo el ancho y el panel queda debajo de ella;
+     solo el contenido de la vista deja sitio al panel. */
+  body.agents-open > .view { margin-right: var(--ag-w); }
 }
 @media (max-width: 1399px) { .agents-panel { box-shadow: var(--shadow-side); } }
 @media (max-width: 480px) { .agents-panel { width: 100vw; } .agents-btn span:not(.agents-count) { display: none; } }
@@ -239,3 +247,79 @@
 .ag-card.error.blocked .ag-state, .ag-card.error.blocked .ag-verb { color: var(--ag-warn); }
 .fl-edge.error.blocked .fl-line { stroke: var(--ag-warn); }
 .fl-edge.error.blocked .fl-head { fill: var(--ag-warn); }
+
+/* --- Tema claro: cada tarjeta pintada con el color de su modelo, que predomina, y un
+   degradado que se aclara hacia blanco. Todo el texto de dentro en negro para leerse bien. */
+.ag-card[data-key] { cursor: pointer; }
+.ag-card[data-key]:hover { border-color: color-mix(in srgb, var(--c) 70%, var(--border)); }
+.ag-card[data-key]:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+:root[data-theme="light"] .ag-card {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 68%, var(--ag-fade)) 0%, color-mix(in srgb, var(--c) 50%, var(--ag-fade)) 55%, color-mix(in srgb, var(--c) 26%, var(--ag-fade)) 100%);
+  border-color: color-mix(in srgb, var(--c) 80%, var(--ag-ink));
+  color: var(--ag-ink);
+}
+:root[data-theme="light"] .ag-card.running { border-color: color-mix(in srgb, var(--c) 70%, var(--ag-ink)); box-shadow: 0 8px 22px -12px var(--c); }
+:root[data-theme="light"] .ag-card.running::after {
+  background: linear-gradient(100deg, transparent 30%, var(--ag-sweep-hi) 50%, transparent 70%);
+  background-size: 250% 100%;
+}
+:root[data-theme="light"] .ag-card :is(.ag-role, .ag-client, .ag-verb, .ag-title, .ag-action, .ag-meta, .ag-time) { color: var(--ag-ink); }
+:root[data-theme="light"] .ag-card :is(.ag-verb, .ag-meta) .ic { color: var(--ag-ink); }
+:root[data-theme="light"] .ag-card .ag-client, :root[data-theme="light"] .ag-card .ag-meta { opacity: .78; }
+:root[data-theme="light"] .ag-card .ag-action { border-top-color: color-mix(in srgb, var(--ag-ink) 25%, transparent); }
+:root[data-theme="light"] .ag-card .ag-avatar { background: var(--ag-fade); color: var(--ag-ink); border-color: color-mix(in srgb, var(--c) 70%, var(--ag-ink)); }
+:root[data-theme="light"] .ag-card .ag-state { background: var(--ag-fade); }
+:root[data-theme="light"] .ag-card .ag-model { background: var(--ag-fade); color: var(--ag-ink); border-color: color-mix(in srgb, var(--c) 70%, var(--ag-ink)); }
+:root[data-theme="light"] .ag-card.done, :root[data-theme="light"] .ag-card.idle { opacity: .9; }
+:root[data-theme="light"] .ag-card.stale { opacity: .7; }
+
+/* --- Modal con el detalle de un agente ------------------------------------------------------ */
+.ag-modal {
+  width: min(680px, calc(100vw - 32px)); max-height: min(84vh, 860px); padding: 0; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--text);
+  box-shadow: var(--shadow-bell); font-size: 13px;
+}
+.ag-modal[open] { display: flex; flex-direction: column; animation: ag-in .22s cubic-bezier(.2, .8, .2, 1); }
+.ag-modal::backdrop { background: var(--ag-backdrop); backdrop-filter: blur(2px); }
+.agm-head {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c, var(--m-other)) 24%, var(--panel)), var(--panel) 75%);
+}
+.agm-head .ag-avatar { grid-row: auto; flex: none; }
+.agm-titles { flex: 1 1 auto; min-width: 0; }
+.agm-titles h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agm-sub { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.agm-status { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.agm-status.running { color: var(--ag-ok); border-color: color-mix(in srgb, var(--ag-ok) 55%, transparent); }
+.agm-status.done { color: var(--ag-ok); }
+.agm-status.error { color: var(--ag-bad); border-color: color-mix(in srgb, var(--ag-bad) 55%, transparent); }
+.agm-x { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; }
+.agm-x:hover { color: var(--text); border-color: var(--border); }
+.agm-x .ic { width: 16px; height: 16px; margin: 0; }
+.agm-body { overflow: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 16px; }
+.agm-label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.agm-label .ic { width: 13px; height: 13px; margin: 0; }
+.agm-now { padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border)); background: color-mix(in srgb, var(--c) 9%, var(--panel)); }
+.agm-now .agm-label { color: var(--c); }
+.agm-now-text, .agm-step { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.agm-task { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.agm-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; margin: 0; }
+.agm-facts dt { font-size: 11px; color: var(--muted); }
+.agm-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.agm-rel { display: flex; flex-wrap: wrap; gap: 16px; }
+.agm-kids { display: flex; flex-wrap: wrap; gap: 6px; }
+.agm-who { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border)); background: color-mix(in srgb, var(--c) 10%, var(--panel)); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.agm-who:hover { border-color: var(--c); }
+.agm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.agm-who-st { color: var(--muted); font-size: 11px; }
+.agm-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.agm-log li { display: grid; grid-template-columns: 22px 64px 1fr; gap: 8px; align-items: start; padding: 6px 0; border-top: 1px solid var(--border); }
+.agm-log li:first-child { border-top: 0; }
+.agm-log time { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+.agm-step-ic { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--bg); color: var(--muted); }
+.agm-step-ic .ic { width: 13px; height: 13px; margin: 0; }
+.agm-final .agm-step-ic { color: var(--ag-ok); }
+.agm-final .agm-step { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--ag-ok) 9%, var(--panel)); }
+.agm-empty { margin: 0; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .ag-modal[open] { animation: none; } }

@@ -206,3 +206,17 @@ test('Codex: el modelo sale del último turn_context de su historial', () => {
     if (prev === undefined) delete process.env.AGENTS_RAM_CODEX_SESSIONS; else process.env.AGENTS_RAM_CODEX_SESSIONS = prev;
   }
 });
+
+test('detalle de un agente: pasos del más reciente al más antiguo, hijos y «sin señal» como en el panel', () => {
+  const db = runs.ensure(openDb());
+  runs.upsert(db, 'lead:claude:s1', { client: 'claude', role: 'líder', status: 'running', last_action: 'Read: a.js', bump: true });
+  runs.upsert(db, 'lead:claude:s1', { last_action: 'Bash: npm test', bump: true });
+  runs.upsert(db, 'sub:claude:s1:x', { parent_key: 'lead:claude:s1', client: 'claude', role: 'software-qa', status: 'running' });
+  const d = runs.detail(db, 'lead:claude:s1');
+  assert.deepEqual(d.log.map((x) => x.action), ['Bash: npm test', 'Read: a.js']);
+  assert.deepEqual(d.kids.map((k) => k.key), ['sub:claude:s1:x']);
+  assert.equal(runs.detail(db, 'sub:claude:s1:x').parent.key, 'lead:claude:s1');
+  db.prepare("UPDATE agent_runs SET updated_at = datetime('now', '-30 minutes') WHERE key = 'lead:claude:s1'").run();
+  assert.equal(runs.detail(db, 'lead:claude:s1').run.status, 'stale');
+  assert.equal(runs.detail(db, 'no-existe'), null);
+});
