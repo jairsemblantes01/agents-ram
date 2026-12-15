@@ -284,6 +284,7 @@ The leader agent can hand work to an agent of another client and keep deciding a
 itself, for example Claude Code (Opus) asking Cursor's Grok to run QA.
 
 - `to: "cursor"` runs `cursor-agent` (or `agent`). If its `--version` says `grok` (Grok Build, the default since `cursor-agent update`), the bridge speaks Grok's headless protocol and the default model is `grok-4.7-high`; with the old Cursor CLI it stays `cursor-grok-4.6-high`. `AGENTS_RAM_CURSOR_FLAVOR=grok|cursor` forces one protocol. `AGENTS_RAM_CURSOR_MODEL` overrides that default when no `model` is passed; a `model` you pass is sent as is. `to: "claude"` uses `sonnet`.
+- A delegation is stopped after 60 minutes by default. Change it per call with `timeout_min` (MCP) or `--timeout <minutes>` (`bin/delegate.js`), or for every call with `AGENTS_RAM_DELEGATE_TIMEOUT_MIN` (1 to 1440). Files the agent already wrote stay on disk when it is stopped.
 - `mode: "read"` (default) changes nothing; `mode: "write"` may edit project files, never commit,
   push or deploy. In read mode Grok gets no MCP tools (`--deny '*__*'`): a headless Grok that asks
   for one cancels the whole run.

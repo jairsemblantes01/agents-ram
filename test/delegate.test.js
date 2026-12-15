@@ -333,3 +333,21 @@ test('RNF-02: la sonda reconoce grok y resuelve null si el plazo vence', { skip:
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('tope de la delegación: 60 min por defecto, variable y valor pedido', () => {
+  withEnv({ AGENTS_RAM_DELEGATE_TIMEOUT_MIN: undefined }, () => {
+    assert.strictEqual(d.DEFAULT_TIMEOUT_MIN, 60);
+    assert.strictEqual(d.timeoutMinutes(), 60);
+    assert.strictEqual(d.timeoutMinutes('90'), 90);
+  });
+  withEnv({ AGENTS_RAM_DELEGATE_TIMEOUT_MIN: '30' }, () => {
+    assert.strictEqual(d.timeoutMinutes(), 30);
+    assert.strictEqual(d.timeoutMinutes(120), 120, 'el valor pedido gana a la variable');
+    assert.strictEqual(d.timeoutMinutes('abc'), 30, 'un valor inválido cae a la variable');
+    assert.strictEqual(d.timeoutMinutes(0), 30);
+    assert.strictEqual(d.timeoutMinutes(5000), 30, 'más de 1440 min se ignora');
+  });
+  withEnv({ AGENTS_RAM_DELEGATE_TIMEOUT_MIN: 'nada' }, () => {
+    assert.strictEqual(d.timeoutMinutes(), 60, 'variable inválida cae a 60');
+  });
+});

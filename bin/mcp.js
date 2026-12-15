@@ -32,6 +32,7 @@ const TOOLS = [
         model: { type: 'string', description: `Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Sin modelo: ${delegation.DEFAULT_MODELS.grok} si cursor-agent es Grok Build (lo normal), ${delegation.DEFAULT_MODELS.cursor} si es la CLI antigua de Cursor; AGENTS_RAM_CURSOR_MODEL cambia ese defecto. ${delegation.DEFAULT_MODELS.claude} en Claude. Un modelo explícito se envía tal cual.` },
         session_id: { type: 'string', description: 'Para continuar una conversación anterior con ese agente (el session_id que devolvió).' },
         project: { type: 'string', description: 'Carpeta del proyecto donde trabaja. Por defecto, la carpeta de trabajo actual.' },
+        timeout_min: { type: 'number', description: `Minutos antes de cortar la tarea (1 a 1440). Por defecto AGENTS_RAM_DELEGATE_TIMEOUT_MIN o ${delegation.DEFAULT_TIMEOUT_MIN}.` },
       },
       required: ['to', 'task'],
     },
@@ -124,9 +125,9 @@ function byBranch(rows, branch, project) {
 }
 
 const handlers = {
-  async agent_delegate({ to, task, mode, role, model, session_id, project }) {
+  async agent_delegate({ to, task, mode, role, model, session_id, project, timeout_min }) {
     const from = { claude: 'Claude Code', cursor: 'Cursor', codex: 'Codex' }[state.source] || state.source;
-    const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), leaderCwd: process.cwd(), from, fromClient: state.source });
+    const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), leaderCwd: process.cwd(), timeoutMin: timeout_min, from, fromClient: state.source });
     return [
       `${to === 'cursor' ? 'Cursor' : 'Claude Code'} · ${r.model} · ${r.mode === 'write' ? 'escritura' : 'lectura'} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? ` · session_id ${r.sessionId}` : ''}`,
       r.mode === 'write' ? 'Verifica lo que dice antes de darlo por hecho (git diff, pruebas).' : '',
