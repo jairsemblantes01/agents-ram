@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 const {
-  HOOKS_DIR, MCP_SERVER, withHooks, withoutHooks, withCursorMcp, withCodexMcp, hookCommand,
+  HOOKS_DIR, MCP_SERVER, withHooks, withoutHooks, withCursorMcp, withCodexMcp, withOpencodePlugin,
+  parseJsonc, hookCommand,
 } = require('../lib/install');
 
 const NODE = '/opt/node/bin/node';
@@ -100,6 +101,18 @@ test('withHooks: los hooks registrados con `node` del PATH pasan a la ruta absol
   // Una ruta con espacios va entre comillas.
   const spaced = withHooks({}, 'claude', '/opt/mi node/bin/node').config.hooks.Stop[0].hooks[0].command;
   assert.ok(spaced.startsWith('"/opt/mi node/bin/node" '));
+});
+
+test('withOpencodePlugin: agrega el plugin, reemplaza una copia vieja y lo quita sin tocar el resto', () => {
+  const actual = '/home/jair/proyectos/agents-ram/plugins/opencode.mjs';
+  const start = parseJsonc('{\n  "$schema": "https://opencode.ai/config.json",\n  // comentario\n  "plugin": ["otro", "/tmp/viejo/agents-ram/plugins/opencode.mjs"]\n}\n');
+  const { config, changed } = withOpencodePlugin(start, actual);
+  assert.ok(changed);
+  assert.deepStrictEqual(config.plugin, ['otro', actual]);
+  assert.strictEqual(withOpencodePlugin(config, actual).changed, false);
+  const removed = withOpencodePlugin(config, actual, { remove: true });
+  assert.deepStrictEqual(removed.config.plugin, ['otro']);
+  assert.strictEqual(withOpencodePlugin({ plugin: ['otro'] }, actual, { remove: true }).changed, false);
 });
 
 test('withHooks (claude): el panel «Agentes» registra PreToolUse solo para Agent/Task y los eventos de subagentes', () => {

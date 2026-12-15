@@ -17,7 +17,9 @@ const { openDb } = require('../lib/db');
 const runs = require('../lib/agent-runs');
 
 const HOOK = path.join(__dirname, '..', 'hooks', 'agents-live.js');
-const hook = (input, client) => execFileSync(process.execPath, [HOOK, ...(client ? ['--client', client] : [])], { input: JSON.stringify(input), env: process.env, encoding: 'utf-8' });
+const hookEnv = { ...process.env };
+delete hookEnv.GROK_SESSION_ID;
+const hook = (input, client, extraEnv) => execFileSync(process.execPath, [HOOK, ...(client ? ['--client', client] : [])], { input: JSON.stringify(input), env: { ...hookEnv, ...extraEnv }, encoding: 'utf-8' });
 
 test('líder: modelo al iniciar, trabajando con cada acción, en espera al responder', () => {
   const db = openDb();
@@ -159,4 +161,26 @@ test('requestingLeader: con líderes anidados, la delegación va al de la carpet
   runs.leaderEvent(db, { client: 'claude', session_id: 'IN', cwd: '/n/snai/gestion-asp', status: 'idle' });
   assert.strictEqual(runs.requestingLeader(db, { client: 'claude', cwd: '/n/snai/gestion-asp/api' }), runs.leadKey('claude', 'IN'));
   assert.strictEqual(runs.requestingLeader(db, { client: 'claude', cwd: '/n/snai/otro' }), runs.leadKey('claude', 'OUT'));
+});
+
+test('Grok: el líder mal etiquetado como Claude pasa a Grok con el modelo de la sesión', () => {
+  const db = openDb();
+  const sid = 'grok-ses';
+  const sessions = path.join(process.env.HOME, 'grok-sessions');
+  process.env.AGENTS_RAM_GROK_SESSIONS = sessions;
+  fs.mkdirSync(path.join(sessions, sid), { recursive: true });
+  fs.writeFileSync(path.join(sessions, sid, 'usage.json'), JSON.stringify({ session: { primaryModelId: 'grok-4.7' } }));
+  runs.leaderEvent(db, { client: 'claude', session_id: sid, cwd: '/p/app', status: 'running', title: 'arregla el panel', action: 'read_file: target_file=a' });
+  runs.leaderEvent(db, { client: 'grok', session_id: sid, cwd: '/p/app', status: 'running', action: 'Read a.js' });
+  const r = runs.get(db, 'lead:grok:grok-ses');
+  assert.equal(runs.get(db, 'lead:claude:grok-ses'), null);
+  assert.deepEqual([r.client, r.model, r.title, r.last_action, r.status], ['grok', 'grok-4.7', 'arregla el panel', 'Read a.js', 'running']);
+  delete process.env.AGENTS_RAM_GROK_SESSIONS;
+});
+
+test('Grok: el hook sin --client registra el subagente como Grok', () => {
+  hook({ hook_event_name: 'SubagentStart', session_id: 'GS', cwd: '/p/app', agent_id: 'g1', agent_type: 'software-developer' }, null, { GROK_SESSION_ID: 'GS' });
+  const r = runs.get(openDb(), 'sub:grok:GS:g1');
+  assert.equal(r.client, 'grok');
+  assert.equal(r.role, 'software-developer');
 });

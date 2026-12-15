@@ -45,6 +45,13 @@ test('stripPrivate también redacta secretos', () => {
   assert.doesNotMatch(stripPrivate('<private>x</private> token=abcdef123456'), /abcdef123456|>x</);
 });
 
+test('las herramientas de Grok se resumen como las de Claude', () => {
+  assert.strictEqual(summarizeToolUse('read_file', { target_file: '/p/a.js', limit: 30 }), 'Read /p/a.js');
+  assert.match(summarizeToolUse('grep', { pattern: 'modelo', path: '/p' }), /^Searched for "modelo" in \/p$/);
+  assert.match(summarizeToolUse('run_terminal_command', { command: 'node test', description: 'Pruebas' }), /^Bash: Pruebas — node test$/);
+  assert.match(summarizeToolUse('list_dir', { pattern: '*.js' }), /^Listed files matching "\*\.js"$/);
+});
+
 test('un secreto largo en un comando se redacta antes de truncar', () => {
   const cmd = 'curl -H "x: ' + 'a'.repeat(170) + '" -d password=supersecreto123';
   const s = summarizeToolUse('Bash', { command: cmd });

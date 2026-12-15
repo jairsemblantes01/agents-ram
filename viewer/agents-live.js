@@ -1,7 +1,7 @@
 // Panel «Agentes» (a la derecha): qué modelos trabajan ahora en cada proyecto y qué
 // hace cada uno. El líder (sesión principal) arriba; sus subagentes y delegaciones
 // debajo, unidos por líneas animadas mientras trabajan. Datos: GET /api/agents-live,
-// que sale de los hooks de Claude Code y Cursor y de agent_delegate (lib/agent-runs.js).
+// que sale de los hooks de Claude Code y Cursor, del plugin de OpenCode y de agent_delegate (lib/agent-runs.js).
 (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="/icons.svg?v=10#${id}"></use></svg>`;
@@ -13,17 +13,25 @@
   const FAMILIES = [
     ['opus', 'Opus', 'O'], ['sonnet', 'Sonnet', 'S'], ['haiku', 'Haiku', 'H'], ['fable', 'Fable', 'F'],
     ['grok', 'Grok', 'G'], ['gpt', 'GPT', 'GP'], ['codex', 'GPT', 'GP'], ['composer', 'Composer', 'C'],
+    ['mimo', 'Mimo', 'Mi'], ['gemini', 'Gemini', 'Ge'],
   ];
   function modelInfo(raw) {
     const m = String(raw || '').toLowerCase();
     const f = FAMILIES.find(([k]) => m.includes(k));
+    if (!f && (m.startsWith('opencode/') || m.startsWith('opencode'))) {
+      const id = String(raw).split('/').pop().replace(/-free$/i, '');
+      const version = (/(\d+)[.-](\d+)/.exec(id) || [])[0];
+      const name = id.replace(/[-_.]v?\d.*$/, '').replace(/[-_.]+/g, ' ').trim();
+      const label = `${name.replace(/\b[a-z]/g, (c) => c.toUpperCase())}${version ? ` ${version.replace('-', '.')}` : ''}`;
+      return { fam: 'opencode', label, short: 'OC' };
+    }
     if (!f) return { fam: 'other', label: raw && raw !== 'heredado' ? raw : 'modelo heredado', short: '?' };
     // claude-opus-5-5 → 5.5 · cursor-grok-4.6-high → 4.6 · grok-4.7-high → 4.7
     const v = (/(\d+)[.-](\d+)(?![\d])/.exec(m.replace(/\[.*$/, '')) || [])[0];
     const version = v ? v.replace('-', '.') : '';
     return { fam: f[0] === 'codex' ? 'gpt' : f[0], label: `${f[1]}${version ? ` ${version}` : ''}`, short: f[2] };
   }
-  const LEGEND = [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['grok', 'Grok'], ['haiku', 'Haiku'], ['gpt', 'GPT'], ['other', 'Otros']];
+  const LEGEND = [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['grok', 'Grok'], ['haiku', 'Haiku'], ['gpt', 'GPT'], ['mimo', 'Mimo'], ['gemini', 'Gemini'], ['opencode', 'OpenCode'], ['other', 'Otros']];
 
   // --- Roles: nombre y qué está haciendo -------------------------------------------------
   const ROLES = {
@@ -39,7 +47,7 @@
     'delegado (lectura)': ['Delegado', 'Leyendo'],
     'delegado (escritura)': ['Delegado', 'Escribiendo'],
   };
-  const CLIENTS = { claude: 'Claude Code', cursor: 'Cursor', codex: 'Codex', opencode: 'OpenCode' };
+  const CLIENTS = { claude: 'Claude Code', cursor: 'Cursor', codex: 'Codex', opencode: 'OpenCode', grok: 'Grok' };
 
   // Qué tipo de acción es la última herramienta: leer, escribir o ejecutar.
   function actionKind(a) {
@@ -50,16 +58,23 @@
     return null;
   }
 
+  // Rechazo del proveedor del modelo (lib/delegate.js, BLOCKED_PREFIX): no es un fallo.
+  const blocked = (r) => r.status === 'error' && /^Entregó: Bloqueado por política del proveedor/.test(r.last_action || '');
+
   function describe(r) {
     const [role, verb] = ROLES[r.role] || [r.role || 'Agente', 'Trabajando'];
-    let doing = verb;
+    // Grok hace el trabajo en la sesión principal: no coordina a otros.
+    const solo = r.role === 'líder' && r.client === 'grok';
+    let doing = solo ? 'Trabajando' : verb;
     let ic = r.role === 'líder' ? 'activity' : r.role === 'software-developer' ? 'pencil' : r.role === 'code-reviewer' || r.role === 'software-qa' ? 'circle-check' : 'bot';
     if (r.status === 'running') {
       const k = actionKind(r.last_action);
-      if (k && r.role !== 'líder') { ic = k[0]; doing = `${verb} · ${k[1]}`; } else if (k) { ic = k[0]; doing = `Coordinando · ${k[1]}`; }
+      if (k && solo) { ic = k[0]; doing = k[1].charAt(0).toUpperCase() + k[1].slice(1); }
+      else if (k && r.role !== 'líder') { ic = k[0]; doing = `${verb} · ${k[1]}`; }
+      else if (k) { ic = k[0]; doing = `Coordinando · ${k[1]}`; }
     } else if (r.status === 'idle') doing = 'En espera';
     else if (r.status === 'done') doing = 'Terminó';
-    else if (r.status === 'error') doing = 'Falló';
+    else if (r.status === 'error') { doing = blocked(r) ? 'Bloqueado por política del proveedor' : 'Falló'; if (blocked(r)) ic = 'shield-alert'; }
     else if (r.status === 'stale') doing = 'Sin señal';
     return { role, doing, ic };
   }
@@ -109,7 +124,7 @@
     const mi = modelInfo(r.model);
     const d = describe(r);
     const stateIc = r.status === 'done' ? icon('check') : r.status === 'error' ? icon('x') : r.status === 'running' ? '<i></i>' : '';
-    return `<div class="ag-card ${r.status}${fresh ? ' fresh' : ''}" data-key="${esc(r.key)}" style="--c: var(--m-${mi.fam})">
+    return `<div class="ag-card ${r.status}${blocked(r) ? ' blocked' : ''}${fresh ? ' fresh' : ''}" data-key="${esc(r.key)}" style="--c: var(--m-${mi.fam})">
       <span class="ag-avatar" title="${esc(r.model || 'modelo heredado')}">${esc(mi.short)}<span class="ag-state">${stateIc}</span></span>
       <div class="ag-top"><span class="ag-role">${esc(d.role)}</span><span class="ag-model" title="${esc(r.model || '')}">${esc(mi.label)}</span><span class="ag-client">${esc(CLIENTS[r.client] || r.client || '')}</span></div>
       <div class="ag-verb">${icon(d.ic)}<span>${esc(d.doing)}</span></div>
@@ -128,7 +143,7 @@
   };
   function edgeLabel(r) {
     if (r.status === 'done') return 'entregó';
-    if (r.status === 'error') return 'falló';
+    if (r.status === 'error') return blocked(r) ? 'bloqueado' : 'falló';
     const v = EDGE_VERB[r.role] || 'trabaja';
     return r.mode === 'read' && !/lee/.test(v) ? `${v} · lee` : v;
   }
@@ -277,7 +292,7 @@
     if (sig !== lastSig) {
       lastSig = sig;
       body.innerHTML = projects.length ? projects.map((p) => projectHtml(p, seen)).join('')
-        : `<div class="ag-empty">${icon('bot')}<div>Ningún agente trabajando ahora.</div><div>Cuando Claude Code o Cursor trabajen en un proyecto, aquí verás cada modelo, su papel y lo que está haciendo.</div></div>`;
+        : `<div class="ag-empty">${icon('bot')}<div>Ningún agente trabajando ahora.</div><div>Cuando Claude Code, Cursor, Grok u OpenCode trabajen en un proyecto, aquí verás cada modelo, su papel y lo que está haciendo.</div></div>`;
       seen = new Set(projects.flatMap((p) => p.runs.map((r) => r.key)));
       body.querySelectorAll('.fl-tree').forEach((t) => treeObserver.observe(t));
     }

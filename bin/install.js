@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Instala Agents Code en Claude Code, Codex y Cursor: los cuatro hooks y el
-// servidor MCP, con una sola base de memoria. Es idempotente y conserva el
-// resto de cada archivo (deja un .bak antes de cambiarlo).
+// Instala Agents Code en Claude Code, Codex, Cursor y OpenCode: los hooks (o, en
+// OpenCode, el plugin del panel Agentes) y el servidor MCP, con una sola base de
+// memoria. Es idempotente y conserva el resto de cada archivo (deja un .bak antes
+// de cambiarlo).
 //   node bin/install.js                    todos los clientes presentes
-//   node bin/install.js --client cursor    solo uno (claude | codex | cursor)
+//   node bin/install.js --client cursor    solo uno (claude | codex | cursor | opencode)
 //   node bin/install.js --dry-run          muestra qué haría, sin escribir
 //   node bin/install.js --uninstall        quita solo lo de Agents Code
 //   node bin/install.js --join <enlace> --name "Tu nombre"
@@ -20,13 +21,13 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const {
   MCP_NAME, MCP_SERVER, hooksFile, withHooks, withoutHooks, withCursorMcp, withCodexMcp,
-  readText, readJsonFile, writeFile,
+  withOpencodePlugin, OPENCODE_PLUGIN_FILE, readText, readJsonFile, parseJsonc, writeFile,
 } = require('../lib/install');
 const { sync, unsync, libraryDir } = require('../lib/library');
 
-const CLIENTS = ['claude', 'codex', 'cursor'];
-const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
-const DIRS = { claude: '.claude', codex: '.codex', cursor: '.cursor' };
+const CLIENTS = ['claude', 'codex', 'cursor', 'opencode'];
+const NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', opencode: 'OpenCode' };
+const DIRS = { claude: '.claude', codex: '.codex', cursor: '.cursor', opencode: path.join('.config', 'opencode') };
 
 function parseArgs(argv) {
   const args = { client: null, dryRun: false, uninstall: false, join: null, name: null, noLocalAi: false, login: null, hub: null, user: null };
@@ -83,6 +84,22 @@ function installCodexMcp({ dryRun, uninstall }) {
 }
 
 // ~/.claude.json es grande y Claude Code lo reescribe en vivo: mejor su propio CLI.
+// OpenCode no tiene hooks de stdin. El plugin observa la sesión y escribe la fila
+// del panel (modelo, color y tarea). No registra el MCP: eso sigue en los otros clientes.
+function installOpencode({ dryRun, uninstall }) {
+  const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+  let config;
+  try { config = parseJsonc(readText(file)); }
+  catch (e) { return console.log(`  ! plugin: no pude leer ${short(file)} (${e.message})`); }
+  const res = withOpencodePlugin(config, OPENCODE_PLUGIN_FILE, { remove: uninstall });
+  if (!res.changed) return console.log(`  - plugin: ${uninstall ? 'no estaba' : 'ya estaba'} (${short(file)})`);
+  const schema = res.config.$schema || 'https://opencode.ai/config.json';
+  const body = { ...res.config };
+  delete body.$schema;
+  writeFile(file, `${JSON.stringify({ $schema: schema, ...body }, null, 2)}\n`, { dryRun });
+  console.log(`  ✓ plugin del panel Agentes ${uninstall ? 'quitado' : 'registrado'} (${short(file)})`);
+}
+
 function installClaudeMcp({ dryRun, uninstall }) {
   const claude = (...a) => spawnSync('claude', a, { encoding: 'utf-8' });
   const probe = claude('mcp', 'get', MCP_NAME);
@@ -119,12 +136,16 @@ function run(args) {
   console.log(`Agents Code · ${args.uninstall ? 'desinstalar' : 'instalar'}${args.dryRun ? ' (simulación, no se escribe nada)' : ''}`);
   for (const client of targets) {
     console.log(`\n${NAMES[client]}`);
-    installHooks(client, args);
-    ({ claude: installClaudeMcp, codex: installCodexMcp, cursor: installCursorMcp })[client](args);
+    if (client === 'opencode') installOpencode(args);
+    else {
+      installHooks(client, args);
+      ({ claude: installClaudeMcp, codex: installCodexMcp, cursor: installCursorMcp })[client](args);
+    }
   }
   installLibrary(args);
   const notes = [];
   if (targets.includes('codex') && !args.uninstall) notes.push('Codex: ejecuta /hooks una vez para aprobar los hooks nuevos.');
+  if (targets.includes('opencode') && !args.uninstall) notes.push('OpenCode: reinicia la sesión para que cargue el plugin del panel Agentes.');
   notes.push('Reinicia los clientes para que carguen los cambios. `node bin/doctor.js` revisa que todo quedó bien.');
   console.log(`\n${notes.join('\n')}`);
 }

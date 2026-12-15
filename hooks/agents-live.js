@@ -15,9 +15,9 @@ safeRun(async () => {
   const session_id = input.session_id || 'sin-sesion';
   const cwd = input.cwd || process.cwd();
 
-  if (CLIENT === 'claude' || CLIENT === 'codex') {
+  if (CLIENT === 'claude' || CLIENT === 'codex' || CLIENT === 'grok') {
     if (event === 'preToolUse' && /^(Agent|Task)$/.test(input.tool_name || '')) {
-      runs.claudeSpawnRequested(db, { session_id, cwd, tool_use_id: input.tool_use_id, tool_input: input.tool_input || {} });
+      runs.claudeSpawnRequested(db, { client: CLIENT === 'grok' ? 'grok' : 'claude', session_id, cwd, tool_use_id: input.tool_use_id, tool_input: input.tool_input || {} });
     } else if (event === 'subagentStart' && input.agent_id) {
       runs.subagentStarted(db, { client: CLIENT, session_id, cwd, agent_id: input.agent_id, role: input.agent_type });
     } else if (event === 'subagentStop' && input.agent_id) {

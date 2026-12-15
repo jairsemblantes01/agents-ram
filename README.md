@@ -128,7 +128,7 @@ Restart your agents (in Codex, run `/hooks` once to trust the new hooks), open t
 | Requirement | Why |
 |---|---|
 | **Node.js 22+** | Runtime (`nvm install 22 && nvm alias default 22`) |
-| **Claude Code, Cursor or Codex** | The agents Agents Code works with |
+| **Claude Code, Cursor, Codex or OpenCode** | The agents Agents Code works with |
 | **An invitation link** (first time only) | Joins the PC to the team with its own key. Later PCs can use [username and password](#your-user-on-several-pcs) |
 | **The project repos, anywhere** | Already cloned? Do nothing: Agents Code finds them by their GitHub remote, in any folder and under any name, and only asks to clone what is missing |
 | **GitHub CLI signed in** (team standard) | `gh auth login`, so agents can work with PRs and issues |

@@ -223,7 +223,7 @@ db.exec(`
     PRIMARY KEY (user_id, client)
   );
 `);
-const PRESENCE_CLIENTS = ['claude', 'codex', 'cursor', 'opencode'];
+const PRESENCE_CLIENTS = ['claude', 'codex', 'cursor', 'opencode', 'grok'];
 // Lo de las últimas 24 h, del más reciente al más viejo, con nombres de proyecto.
 function presenceOf(userId) {
   return db.prepare("SELECT client, at, project_ids FROM presence WHERE user_id = ? AND at >= datetime('now', '-1 day') ORDER BY at DESC").all(userId)

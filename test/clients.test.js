@@ -27,10 +27,18 @@ function runHook(name, client, input) {
 }
 
 test('clientFromArgv: --client elige el cliente; sin él o desconocido, Claude', () => {
-  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'cursor']), 'cursor');
-  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'codex']), 'codex');
-  assert.strictEqual(clientFromArgv(['node', 'h.js']), 'claude');
-  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'otro']), 'claude');
+  const clean = {};
+  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'cursor'], clean), 'cursor');
+  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'codex'], clean), 'codex');
+  assert.strictEqual(clientFromArgv(['node', 'h.js'], clean), 'claude');
+  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'otro'], clean), 'claude');
+});
+
+test('clientFromArgv: Grok ejecuta el hook de Claude y no debe contarse como Claude', () => {
+  const env = { GROK_SESSION_ID: 'ses' };
+  assert.strictEqual(clientFromArgv(['node', 'h.js'], env), 'grok');
+  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'cursor'], env), 'cursor');
+  assert.strictEqual(clientFromArgv(['node', 'h.js', '--client', 'claude'], env), 'claude');
 });
 
 test('normalizeInput: Cursor se traduce a los campos de Claude; Codex pasa igual', () => {
