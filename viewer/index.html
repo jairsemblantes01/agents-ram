@@ -250,8 +250,10 @@
             <button type="button" role="tab" data-ptab="members"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#users"></use></svg> Miembros<span class="ptab-dot" hidden title="Alguien tiene una sesión de agente abierta"></span></button>
             <button type="button" role="tab" data-ptab="items"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#library"></use></svg> Skills y agentes</button>
             <button type="button" role="tab" data-ptab="reports"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#activity"></use></svg> Reportes</button>
+            <button type="button" role="tab" data-ptab="console"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#terminal"></use></svg> Consola</button>
             <button type="button" role="tab" data-ptab="folders"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#folder"></use></svg> Carpetas <span class="ptab-info" title="Qué carpetas forman este proyecto: las sesiones de agentes en cualquiera de ellas comparten la misma memoria, y con el equipo son donde se buscan sus repos."><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#info"></use></svg></span></button>
           </div>
+          <div class="ppanel console-panel" data-ppanel="console" id="tag-console" role="tabpanel" aria-label="Consola" hidden></div>
           <div class="ppanel" data-ppanel="folders">
           <div class="ptab-note" role="note"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#info"></use></svg>
             <div><b>Para qué sirve esta pestaña.</b> Aquí decides qué carpetas forman el proyecto. Las sesiones de agentes en cualquiera de ellas (y en sus subcarpetas) comparten la misma memoria: si trabajas en un repo, el agente también recuerda lo hecho en los otros. Con el equipo, estas carpetas son donde Agents Code busca los repos del proyecto y a qué proyecto asigna hechos, documentos, reportes y presencia.
@@ -299,6 +301,7 @@
   <script src="/notify-ui.js"></script>
   <script src="/settings.js"></script>
   <script src="/sync-all.js"></script>
+  <script src="/console.js"></script>
   <script src="/tags.js"></script>
   <script src="/vault.js"></script>
   <script src="/nav.js"></script>

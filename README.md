@@ -340,6 +340,13 @@ stored, and `<private>...</private>` blocks are never stored.
 **Actividad** (the memory feed) and **Cerebro** (a 3D graph of memories) in the ⋯ menu, and the
 **Agentes** panel.
 
+Every project with a name has a **Consola** tab: a real terminal (your own shell, as a login shell)
+opened in the project's folder, so you can run `claude`, `cursor-agent` or `npm` without leaving the
+dashboard. It keeps running while you switch tabs or reload, closes after 30 minutes with no window
+attached, and dies when the dashboard stops or restarts (including the agents running inside it).
+It needs `python3` 3.9+ and works on Linux and macOS only; nothing typed or shown is stored. How it
+is protected is in [docs/TECHNICAL.md](docs/TECHNICAL.md#privacy-and-security).
+
 On Linux, `npm run desktop` turns it into a desktop app: the dashboard runs as a systemd user
 service that starts on login, a top-bar icon offers open, sync, health check and start with the
 computer, and **Agents Code** appears in the applications menu.

@@ -1079,3 +1079,33 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
+
+/* Pestaña Consola de un proyecto (viewer/console.js) */
+.console-panel { display: flex; flex-direction: column; min-height: 320px; height: calc(100vh - 320px); min-width: 0; }
+.console-panel[hidden] { display: none; }
+.console-box { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; gap: 8px; }
+.console-box[hidden] { display: none; }
+.console-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12.5px; min-width: 0; }
+.console-path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.console-shell { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.console-status { color: var(--muted); }
+.console-status[data-kind="good"] { color: var(--user_prompt); }
+.console-status[data-kind="bad"] { color: #ff8a8a; }
+.console-cmd { display: block; width: fit-content; max-width: 100%; overflow-x: auto; padding: 6px 10px; border-radius: 6px; background: rgba(127,127,127,.15); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; user-select: all; }
+.console-actions { margin-left: auto; display: flex; gap: 6px; }
+.console-actions button[hidden] { display: none; }
+.console-note, .console-narrow { margin: 0; font-size: 12px; color: var(--muted); }
+.console-narrow { color: var(--note); }
+.console-narrow[hidden], .console-msg[hidden] { display: none; }
+.console-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.console-msg p { margin: 0; }
+.console-roots { margin: 0; padding-left: 18px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.console-root-select { max-width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.console-term { flex: 1; min-height: 240px; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px; overflow: hidden; }
+.console-term[hidden] { display: none; }
+.console-term .xterm { height: 100%; }
+.console-term .xterm-viewport { background-color: transparent !important; }
+@media (max-width: 480px) {
+  .console-panel { height: calc(100vh - 380px); }
+  .tags .lib-editor-head { flex-wrap: wrap; }
+}

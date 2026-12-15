@@ -12,6 +12,8 @@ const { env } = require('../lib/paths');
 const library = require('../lib/library');
 const team = require('../lib/team');
 const { Relay } = require('../lib/team-stream');
+const { ConsoleManager } = require('../lib/console');
+const { createConsoleHttp } = require('../lib/console-http');
 
 // Tiempo real: la ventana y el icono de la barra escuchan /api/team/stream; la
 // vista mantiene una sola conexión con el hub mientras alguien escuche.
@@ -39,16 +41,33 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
+// Con la pestaña Consola, una XSS en cualquier vista equivaldría a una shell: la política
+// de contenido solo admite scripts del propio visor y prohíbe incrustarlo en otra página.
+const CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+  `connect-src 'self' ws://localhost:${PORT} ws://127.0.0.1:${PORT}`, "object-src 'none'", "base-uri 'none'",
+  "frame-ancestors 'none'", "form-action 'self'",
+].join('; ');
+
 function serveStatic(res, filePath) {
   fs.readFile(filePath, (err, content) => {
     if (err) { res.writeHead(404); res.end('Not found'); return; }
     const ext = path.extname(filePath);
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' };
+    if (ext === '.html') {
+      Object.assign(headers, { 'Content-Security-Policy': CSP, 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' });
+    }
+    res.writeHead(200, headers);
     res.end(content);
   });
 }
 
 const db = openDb();
+
+// Consola del proyecto (pestaña Consola): shells en un pty, solo para este usuario y este visor.
+const consoleManager = new ConsoleManager({
+  rootsOf: (tag) => (listTags(db).find((t) => t.tag === tag) || {}).roots || null,
+});
 
 // Armar el grafo cuesta ~2 s (n² comparaciones de vectores): se reutiliza
 // mientras no entren observaciones nuevas.
@@ -343,13 +362,21 @@ async function handleLibrary(req, res, url) {
   return sendJson(res, 405, { error: 'Método no permitido' });
 }
 
-const server = http.createServer(async (req, res) => {
+const consoleHttp = createConsoleHttp({ port: PORT, localHosts: LOCAL_HOSTS, manager: consoleManager });
+
+async function onRequest(req, res) {
   // Everything here binds to localhost only (see listen() below) and reads
   // your own memory.db — never touches the network beyond your machine.
-  if (!LOCAL_HOSTS.has(req.headers.host)) { res.writeHead(403); res.end(); return; }
-  const url = new URL(req.url, `http://localhost:${PORT}`);
+  if (!LOCAL_HOSTS.has(req.headers.host)) {
+    if (String(req.url).startsWith('/api/console/')) consoleHttp.auditHost('/api/console', req.headers.host);
+    res.writeHead(403); res.end(); return;
+  }
+  let url;
+  try { url = new URL(req.url, `http://localhost:${PORT}`); } catch { res.writeHead(400); res.end(); return; }
 
   try {
+    if (url.pathname.startsWith('/api/console/')) return await consoleHttp.handle(req, res, url);
+
     if (url.pathname === '/api/docs' || url.pathname.startsWith('/api/docs/')) {
       return await handleDocs(req, res, url);
     }
@@ -395,7 +422,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/team/stream' && req.method === 'GET') return teamStream(req, res);
     if (url.pathname === '/api/team' || url.pathname.startsWith('/api/team/')) {
-      return await handleTeam(req, res, url);
+      try { return await handleTeam(req, res, url); } finally { if (req.method !== 'GET') consoleManager.reconcile(); }
     }
 
     if (url.pathname === '/api/library' || url.pathname.startsWith('/api/library/')) {
@@ -423,7 +450,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/tags' || url.pathname.startsWith('/api/tags/')) {
-      return await handleTags(req, res, url);
+      try { return await handleTags(req, res, url); } finally { if (req.method !== 'GET') consoleManager.reconcile(); }
     }
 
     if (url.pathname === '/api/projects') {
@@ -509,6 +536,11 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     sendJson(res, /^\/api\/(library|tags|team|projects\/hidden)/.test(url.pathname) ? 400 : 500, { error: err.message });
   }
+}
+
+// Ningún rechazo del manejador puede tumbar el visor (con él mueren las consolas).
+const server = http.createServer((req, res) => {
+  onRequest(req, res).catch(() => { try { if (!res.headersSent) res.writeHead(500); res.end(); } catch { /* socket cerrado */ } });
 });
 
 // Si ya hay una vista en el puerto (p. ej. el servicio de escritorio y además
@@ -518,6 +550,29 @@ server.on('error', (err) => {
   console.log(`Ya hay algo escuchando en http://localhost:${PORT}; no se inicia otra vista.`);
   process.exit(0);
 });
+
+// Los WebSocket solo se atienden en la consola; el resto de rutas se corta.
+server.on('upgrade', (req, socket, head) => {
+  if (!LOCAL_HOSTS.has(req.headers.host)) { consoleHttp.auditHost('ws', req.headers.host); socket.destroy(); return; }
+  consoleHttp.upgrade(req, socket, head).catch(() => socket.destroy());
+});
+
+// Las etiquetas también cambian desde la CLI o la sincronización del equipo.
+setInterval(() => {
+  try { consoleManager.reconcile(); } catch (e) { console.error(`[consola] reconcile falló: ${e.message}`); }
+}, consoleManager.limits.reconcileMs).unref();
+
+// Al parar el visor mueren sus consolas (la shell no debe sobrevivirle).
+let stopping = false;
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  const t = setTimeout(() => process.exit(0), 4000);
+  t.unref();
+  consoleManager.shutdownAll().finally(() => process.exit(0));
+}
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, stop);
+process.on('exit', () => consoleManager.killAllSync());
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Agents Code viewer -> http://localhost:${PORT}`);

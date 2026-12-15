@@ -373,6 +373,7 @@ There is no config file. Environment variables:
 | `AGENTS_RAM_DISTILL` | unset | `0` turns off distillation at session start |
 | `AGENTS_RAM_LOCAL_AI` | unset | `0` turns off the local model (Ollama) entirely; also from **⋯ → Ajustes** or `node bin/local-ai.js off` |
 | `AGENTS_RAM_PRESENCE` | unset | `0` stops telling the team hub when an agent session is open |
+| `AGENTS_RAM_CONSOLE_IDLE_MS` | `1800000` | Development and tests only: idle time (min 1000) before a console with no browser attached is closed |
 | `AGENTS_RAM_REPORT_SUMMARY` | unset | `0` leaves out the local-model summary in team activity reports |
 
 Tuning constants, as plain values in the code:
@@ -396,6 +397,39 @@ Tuning constants, as plain values in the code:
 - **The dashboard** listens on `127.0.0.1` only, and answers only requests whose `Host` is
   itself. The library endpoints that write also require a JSON body and a same-origin `Origin`,
   so a web page you visit cannot change your skills or agents.
+- **Console tab** (a real terminal inside a project's page; it runs commands with your own
+  permissions, so it has its own layers). Linux and macOS only, never as root, and it needs
+  `python3` 3.9+ (standard library only; on macOS `xcode-select --install`) plus `pgrep`. It is not
+  offered on Windows. Layers, all in the dashboard process:
+  - Every console request needs `Host` equal to the dashboard, the peer's user id equal to the
+    dashboard's (read from `/proc/net/tcp` on Linux; `lsof` on macOS, unverified: if the user cannot
+    be determined the console is disabled), `Sec-Fetch-Site` `same-origin` or `none`, and for
+    commands an exact `Origin`, a JSON body and a per-run random token (`X-Console-Token`, only in
+    memory, handed out by `GET /api/console/info`, never in the shell environment, URL or logs).
+  - The terminal stream is a WebSocket ([`lib/console-ws.js`](../lib/console-ws.js), a minimal
+    RFC 6455 server) opened with a one-time ticket (30 s) and the same Host, peer and `Origin` checks.
+  - The browser never sends a path or a command: only the project name and, at most, the index of one
+    of its registered folders. The shell starts in that folder (symlinks resolved) as an interactive
+    login shell with fixed arguments.
+  - A Content-Security-Policy (`script-src 'self'`, `frame-ancestors 'none'`, no `unsafe-eval`),
+    `X-Frame-Options: DENY` and `nosniff` apply to the whole dashboard.
+  - Limits: 4 consoles, 4 windows per console, 256 KiB of replay buffer per console (memory only),
+    bounded messages and backpressure both ways. A console with no browser attached closes after 30
+    minutes; deleting or renaming the project, or removing its folder, closes it; stopping or
+    restarting the dashboard (any signal, including SIGKILL) closes every console and kills the
+    shells' whole session. Programs that leave their session on purpose (`setsid`, `tmux new -d`)
+    survive.
+  - Accepted debt: pongs are answered without backpressure (a ticket holder can grow the socket
+    buffer with a ping flood); the first `info` call may block the event loop up to 3 s while
+    `python3` is probed (`spawnSync`, once); and if the helper hangs for more than 5 s, the
+    fallback SIGKILL only reaches the shell's process group, so jobs in other groups of the same
+    session can survive.
+  - Terminal input and output are never stored, logged or sent to the hub. The log
+    (`[consola]` lines in the service journal) only has open, close and rejection events, without terminal
+    bytes or paths; rejections are capped at 30 per minute.
+  - Browser extensions with access to `localhost` can read the token: that is outside what a web page can
+    defend against.
+  - The terminal emulator is xterm.js, vendored in `viewer/vendor/xterm/` (see `VENDOR.md` there).
 - **`<private>` tags.** Text wrapped in `<private>...</private>` in a prompt or an answer is
   replaced with `[redacted]` before it is written.
 - **Automatic secret redaction** before anything is stored: keys with known prefixes (`sk-`,
@@ -464,6 +498,10 @@ agents-ram/
 │   ├── delegate.js         agent_delegate: hand a task to Cursor or Claude Code
 │   ├── vault.js            encrypted Información (administrator only)
 │   ├── distill.js, local-ai.js, node-check.js
+│   ├── console.js          Console tab: sessions, replay buffer, limits (no HTTP)
+│   ├── console-http.js     Console tab: Host/Origin/token/peer-uid checks, tickets, routes, audit
+│   ├── console-ws.js       Console tab: minimal WebSocket server (RFC 6455)
+│   ├── console-pty.py      Console tab: pty helper (Python standard library, cleans the session)
 │   └── paths.js            data location and environment variables
 ├── bin/
 │   ├── install.js          register / unregister in Claude Code, Codex and Cursor
@@ -477,14 +515,15 @@ agents-ram/
 │   ├── search.js           terminal search
 │   ├── viewer.js           dashboard server
 │   └── backfill-embeddings.js, prune.js, scrub.js, export-obsidian.js
-├── viewer/                 dashboard front end (plain HTML, CSS and JS)
+├── viewer/                 dashboard front end (plain HTML, CSS and JS; vendor/xterm = terminal emulator)
 ├── desktop/                top-bar icon (tray.py, StatusNotifierItem over D-Bus) and its icons
 ├── hub/                    team server (own package.json, Dockerfile, docker-compose + Caddy)
 └── test/                   node:test suites
 ```
 
 Runtime dependencies: [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3) and
-[`sqlite-vec`](https://github.com/asg017/sqlite-vec). Nothing else.
+[`sqlite-vec`](https://github.com/asg017/sqlite-vec). Nothing else (the optional Console tab also
+needs `python3` 3.9+ on the PATH, and ships xterm.js as static files).
 
 ## Development
 

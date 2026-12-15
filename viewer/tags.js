@@ -806,6 +806,7 @@
     state.view = 'all';
     state.current = null;
     state.dirty = false;
+    if (window.AgentsConsole) window.AgentsConsole.hide();
     renderList();
     renderOverview();
   }
@@ -821,6 +822,8 @@
   }
 
   function show(name, roots) {
+    // Al cambiar de proyecto nunca se entra directo en la Consola.
+    if (state.current !== name && state.ptab === 'console') state.ptab = 'summary';
     state.view = 'editor';
     state.current = name;
     state.roots = roots.slice();
@@ -1068,19 +1071,21 @@
   }
 
   // Pestañas de la página del proyecto: Compartir si hay equipo; Miembros
-  // (administrador) y Reportes si el proyecto se comparte; Carpetas siempre, al final.
-  // Orden de preferencia: la primera disponible se abre al entrar.
-  const PTABS = ['summary', 'share', 'members', 'items', 'reports', 'folders'];
+  // (administrador) y Reportes si el proyecto se comparte; Consola en todo proyecto con
+  // nombre; Carpetas siempre, al final.
+  // Orden de preferencia: la primera disponible se abre al entrar (nunca la Consola: abrir
+  // un proyecto no arranca ninguna shell).
+  const PTABS = ['summary', 'share', 'members', 'items', 'reports', 'console', 'folders'];
   state.ptab = 'summary';
   function applyPTab() {
     const inTeam = !!(state.team && state.current);
     const info = state.teamInfo;
-    const avail = { folders: true, summary: !!(info && info.shared), share: inTeam, members: !!(info && info.shared && info.admin), items: !!(info && info.shared), reports: !!(info && info.shared) };
+    const avail = { folders: true, console: state.current !== null, summary: !!(info && info.shared), share: inTeam, members: !!(info && info.shared && info.admin), items: !!(info && info.shared), reports: !!(info && info.shared) };
     // Mientras se consulta el equipo se conserva la pestaña elegida.
     const pending = inTeam && !info;
-    if (!avail[state.ptab] && !pending) state.ptab = PTABS.find((k) => avail[k]);
+    if (!avail[state.ptab] && !pending) state.ptab = PTABS.find((k) => avail[k] && k !== 'console');
     const bar = $('#tag-tabs');
-    bar.hidden = !inTeam;
+    bar.hidden = state.current === null;
     bar.querySelectorAll('[data-ptab]').forEach((b) => {
       const k = b.dataset.ptab;
       b.hidden = !avail[k] && !(pending && k === state.ptab);
@@ -1090,8 +1095,13 @@
     const dot = bar.querySelector('.ptab-dot');
     dot.hidden = !(info && info.members && info.members.some((m) => window.AgentsPresence.isActive(m.presence, info.now)));
     $('#tag-editor .ppanel[data-ppanel="folders"]').hidden = state.ptab !== 'folders';
+    $('#tag-console').hidden = state.ptab !== 'console';
+    if (window.AgentsConsole) {
+      if (state.ptab === 'console' && state.current !== null) window.AgentsConsole.show(state.current);
+      else window.AgentsConsole.hide();
+    }
     const box = $('#tag-team');
-    box.classList.toggle('ptab-hidden', state.ptab === 'folders');
+    box.classList.toggle('ptab-hidden', state.ptab === 'folders' || state.ptab === 'console');
     box.querySelectorAll('[data-ppanel]').forEach((el) => { el.hidden = el.dataset.ppanel !== state.ptab; });
     const sum = $('#tag-summary');
     sum.hidden = state.ptab !== 'summary';
