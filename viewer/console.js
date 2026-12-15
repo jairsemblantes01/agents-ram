@@ -80,11 +80,42 @@
     return libPromise;
   }
 
+  // Paleta ANSI del tema claro (PLAN-004 §5.7). En oscuro no se envía: xterm conserva sus colores.
+  const LIGHT_ANSI = {
+    black: '#25272b',
+    red: '#c4314b',
+    green: '#2f7d32',
+    yellow: '#8a6100',
+    blue: '#1f5fbf',
+    magenta: '#8e44ad',
+    cyan: '#0e7c86',
+    white: '#6b6f77',
+    brightBlack: '#777b83',
+    brightRed: '#d9455f',
+    brightGreen: '#3c8f40',
+    brightYellow: '#9a6c00',
+    brightBlue: '#1677d2',
+    brightMagenta: '#9b51c0',
+    brightCyan: '#0f8c96',
+    brightWhite: '#4a4d53',
+  };
+
   function theme() {
     const cs = getComputedStyle(document.documentElement);
     const v = (n, d) => cs.getPropertyValue(n).trim() || d;
-    return { background: v('--bg', '#0f1115'), foreground: v('--text', '#e6e8ec'), cursor: v('--accent', '#6ea8fe'), selectionBackground: 'rgba(110,168,254,0.35)' };
+    const base = {
+      background: v('--term-bg', '#0f1115'),
+      foreground: v('--term-fg', '#e6e8ec'),
+      cursor: v('--term-cursor', '#6ea8fe'),
+      selectionBackground: v('--term-sel', 'rgba(110,168,254,.35)'),
+    };
+    if (document.documentElement.dataset.theme !== 'light') return base;
+    return { ...base, ...LIGHT_ANSI };
   }
+
+  document.addEventListener('agents-ram:theme', () => {
+    for (const e of entries.values()) if (e.term) e.term.options.theme = theme();
+  });
 
   // --- Entrada de un proyecto ------------------------------------------------------------------
 

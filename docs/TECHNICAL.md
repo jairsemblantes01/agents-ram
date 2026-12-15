@@ -161,7 +161,7 @@ The **Activity** and **Cerebro** project filters also list named projects.
 | Relevant memory injected with each prompt | yes | yes | no (1) |
 | Prompts, answers and tool calls stored automatically | yes | yes | yes |
 | `memory_search`, `memory_recent`, `memory_save` over MCP | yes | yes | yes |
-| `agent_delegate` (hand a task to Cursor or Claude Code) | yes | yes | yes |
+| `agent_delegate` (hand a task to Cursor, Claude Code or Codex) | yes | yes | yes |
 | Shows up in the **Agentes** panel (leader and subagents) | yes | leader only | yes |
 
 (1) Cursor's `beforeSubmitPrompt` hook can only allow or block a prompt, not add context. In
@@ -495,7 +495,7 @@ agents-ram/
 │   ├── project-items.js    your skills and agents per project
 │   ├── code-tools.js       graphify and codebase-memory-mcp in every team repo
 │   ├── agent-runs.js       who is working now (leader, subagents, delegations)
-│   ├── delegate.js         agent_delegate: hand a task to Cursor or Claude Code
+│   ├── delegate.js         agent_delegate: hand a task to Cursor, Claude Code or Codex
 │   ├── vault.js            encrypted Información (administrator only)
 │   ├── distill.js, local-ai.js, node-check.js
 │   ├── console.js          Console tab: sessions, replay buffer, limits (no HTTP)

@@ -1,6 +1,7 @@
 /* Panel «Agentes»: modelos trabajando en cada proyecto (viewer/agents-live.js). */
-:root {
-  --ag-w: 650px; /* 70 % más que la primera versión, para el diagrama */
+/* @tokens */
+:root,
+:root[data-theme="dark"] {
   --m-opus: #a78bfa;
   --m-sonnet: #f5a524;
   --m-haiku: #34d399;
@@ -15,7 +16,31 @@
   --ag-ok: #4ade80;
   --ag-bad: #ff7b7b;
   --ag-warn: #f0b429;
+  --ag-on-ok: #06210f;
+  --ag-panel-bg: color-mix(in srgb, var(--panel) 94%, #000);
 }
+
+:root[data-theme="light"] {
+  --m-opus: #7c3aed;
+  --m-sonnet: #b7791f;
+  --m-haiku: #059669;
+  --m-fable: #db2777;
+  --m-grok: #0891b2;
+  --m-gpt: #047857;
+  --m-composer: #2563eb;
+  --m-mimo: #dc2626;
+  --m-gemini: #0284c7;
+  --m-opencode: #c026d3;
+  --m-other: #64748b;
+  --ag-ok: #16a34a;
+  --ag-bad: #dc2626;
+  --ag-warn: #b7791f;
+  --ag-on-ok: #ffffff;
+  --ag-panel-bg: color-mix(in srgb, var(--panel) 94%, var(--text));
+}
+/* @end-tokens */
+
+:root { --ag-w: 715px; }
 
 /* Botón de la cabecera */
 .agents-btn {
@@ -23,17 +48,17 @@
   border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .agents-btn:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
-.agents-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.agents-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .agents-btn .ic { width: 16px; height: 16px; margin: 0; }
 .agents-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--text); }
 .agents-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; background: var(--border); color: var(--muted); }
-.agents-btn.busy .agents-count { background: var(--ag-ok); color: #06210f; }
+.agents-btn.busy .agents-count { background: var(--ag-ok); color: var(--ag-on-ok); }
 .agents-btn.busy::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 1px solid var(--ag-ok); opacity: 0; animation: ag-ring 2.4s ease-out infinite; pointer-events: none; }
 
 /* Panel lateral */
 .agents-panel {
   position: fixed; right: 0; top: var(--ag-top, 64px); bottom: 0; width: var(--ag-w); max-width: 100vw; z-index: 9;
-  background: color-mix(in srgb, var(--panel) 94%, #000); border-left: 1px solid var(--border);
+  background: var(--ag-panel-bg); border-left: 1px solid var(--border);
   display: flex; flex-direction: column; transform: translateX(0); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s;
 }
 .agents-panel[hidden] { display: flex; transform: translateX(105%); opacity: 0; pointer-events: none; visibility: hidden; transition: transform .22s ease-in, opacity .2s, visibility 0s .22s; }
@@ -42,7 +67,7 @@
   /* Acoplado: el panel ocupa todo el alto, sin dejar la esquina de la cabecera vacía. */
   body.agents-open .agents-panel { top: 0; }
 }
-@media (max-width: 1399px) { .agents-panel { box-shadow: -18px 0 40px rgba(0, 0, 0, .45); } }
+@media (max-width: 1399px) { .agents-panel { box-shadow: var(--shadow-side); } }
 @media (max-width: 480px) { .agents-panel { width: 100vw; } .agents-btn span:not(.agents-count) { display: none; } }
 
 .ag-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
@@ -169,7 +194,7 @@
 .fl-node + .fl-node { margin-top: 14px; }
 .fl-kids { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-width: 0; }
 .fl-node.depth-0 > .ag-card { flex: 0 0 236px; }
-.fl-kids { min-width: 240px; }
+.fl-kids { min-width: 264px; }
 .fl-kids .fl-node > .ag-card { flex: 0 0 auto; min-width: 0; }
 /* Tercer nivel en adelante: debajo de su agente, para que siempre quepa. */
 .fl-kids .fl-node { flex-direction: column; align-items: stretch; gap: 12px; }

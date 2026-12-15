@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Delegar una tarea a otro agente desde la terminal (útil para tareas largas en segundo plano):
-//   node bin/delegate.js --to cursor [--mode write] [--role software-developer] [--model grok-4.7-high]
+//   node bin/delegate.js --to cursor|claude|codex [--mode write] [--role software-developer] [--model grok-4.7-high]
 //                        [--session <id>] [--cwd <carpeta>] [--timeout <minutos>] "tarea"
 // --timeout: minutos antes de cortar (por defecto AGENTS_RAM_DELEGATE_TIMEOUT_MIN o 60).
 // También lee la tarea de stdin si no se pasa como argumento. Imprime la respuesta y,
 // al final, la línea «session_id: …» para continuar la conversación con --session.
 require('../lib/node-check').requireNode();
-const { delegate, available } = require('../lib/delegate');
+const { delegate, available, LABEL } = require('../lib/delegate');
 
 function parse(argv) {
   const o = { to: 'cursor', mode: 'read', rest: [] };
@@ -39,5 +39,5 @@ function parse(argv) {
   const r = await delegate({ to: o.to, task, mode: o.mode, role: o.role, model: o.model, sessionId: o.sessionId, cwd: o.cwd || process.cwd(), timeoutMin: o.timeoutMin, from: o.from || 'Opus (líder)' });
   if (o.json) { console.log(JSON.stringify(r)); return; }
   console.log(r.text);
-  console.log(`\n— ${r.to === 'cursor' ? 'Cursor' : 'Claude Code'} · ${r.model} · ${r.mode} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? `\nsession_id: ${r.sessionId}` : ''}`);
+  console.log(`\n— ${LABEL[r.to] || r.to} · ${r.model} · ${r.mode} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? `\nsession_id: ${r.sessionId}` : ''}`);
 })().catch((e) => { console.error(`Error: ${e.message}`); process.exit(1); });

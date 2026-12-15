@@ -21,15 +21,15 @@ const EMBED_TIMEOUT_MS = 3000;
 const TOOLS = [
   {
     name: 'agent_delegate',
-    description: 'Delega una tarea a otro agente de otro cliente y devuelve su respuesta: "cursor" (Grok de Cursor por defecto) o "claude" (Claude Code, Sonnet por defecto). Úsala para que otro modelo lea o escriba archivos mientras tú (el líder) decides y verificas, o para preguntarle algo al agente del otro cliente. mode "read" (por defecto) no cambia nada; "write" edita archivos en la carpeta del proyecto. Con "role" el delegado sigue las instrucciones de ese subagente (p. ej. software-developer). Con "session_id" sigues la misma conversación. El intercambio queda en la memoria compartida. Quien recibe una delegación no puede delegar otra vez. Las tareas de escritura pueden tardar minutos.',
+    description: 'Delega una tarea a otro agente de otro cliente y devuelve su respuesta: "cursor" (Grok de Cursor por defecto), "claude" (Claude Code, Sonnet por defecto) o "codex" (Codex de OpenAI, con el modelo de su config.toml). Úsala para que otro modelo lea o escriba archivos mientras tú (el líder) decides y verificas, o para preguntarle algo al agente del otro cliente. mode "read" (por defecto) no cambia nada; "write" edita archivos en la carpeta del proyecto. Con "role" el delegado sigue las instrucciones de ese subagente (p. ej. software-developer). Con "session_id" sigues la misma conversación. El intercambio queda en la memoria compartida. Quien recibe una delegación no puede delegar otra vez. Las tareas de escritura pueden tardar minutos.',
     inputSchema: {
       type: 'object',
       properties: {
-        to: { type: 'string', enum: ['cursor', 'claude'], description: 'A quién: cursor (Grok u otro modelo de Cursor) o claude (Claude Code).' },
+        to: { type: 'string', enum: delegation.TARGETS, description: 'A quién: cursor (Grok u otro modelo de Cursor), claude (Claude Code) o codex (Codex, modelos GPT).' },
         task: { type: 'string', description: 'La tarea, autocontenida: objetivo, archivos o alcance, criterios y qué debe devolver.' },
         mode: { type: 'string', enum: ['read', 'write'], description: 'read (por defecto): solo lee. write: puede editar archivos del proyecto (nunca commit, push ni despliegue).' },
         role: { type: 'string', description: 'Subagente cuyas instrucciones sigue: software-analyst, software-architect, software-developer, code-reviewer o software-qa.' },
-        model: { type: 'string', description: `Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Sin modelo: ${delegation.DEFAULT_MODELS.grok} si cursor-agent es Grok Build (lo normal), ${delegation.DEFAULT_MODELS.cursor} si es la CLI antigua de Cursor; AGENTS_RAM_CURSOR_MODEL cambia ese defecto. ${delegation.DEFAULT_MODELS.claude} en Claude. Un modelo explícito se envía tal cual.` },
+        model: { type: 'string', description: `Modelo. Cursor: p. ej. cursor-grok-4.6-high, grok-4.7-high, claude-sonnet-5-thinking-high. Claude: sonnet, opus, haiku. Sin modelo: ${delegation.DEFAULT_MODELS.grok} si cursor-agent es Grok Build (lo normal), ${delegation.DEFAULT_MODELS.cursor} si es la CLI antigua de Cursor; AGENTS_RAM_CURSOR_MODEL cambia ese defecto. ${delegation.DEFAULT_MODELS.claude} en Claude. Codex: p. ej. gpt-5.5; sin modelo, el de ~/.codex/config.toml (AGENTS_RAM_CODEX_MODEL lo cambia). Un modelo explícito se envía tal cual.` },
         session_id: { type: 'string', description: 'Para continuar una conversación anterior con ese agente (el session_id que devolvió).' },
         project: { type: 'string', description: 'Carpeta del proyecto donde trabaja. Por defecto, la carpeta de trabajo actual.' },
         timeout_min: { type: 'number', description: `Minutos antes de cortar la tarea (1 a 1440). Por defecto AGENTS_RAM_DELEGATE_TIMEOUT_MIN o ${delegation.DEFAULT_TIMEOUT_MIN}.` },
@@ -129,7 +129,7 @@ const handlers = {
     const from = { claude: 'Claude Code', cursor: 'Cursor', codex: 'Codex' }[state.source] || state.source;
     const r = await delegation.delegate({ to, task, mode: mode || 'read', role, model, sessionId: session_id, cwd: project || process.cwd(), leaderCwd: process.cwd(), timeoutMin: timeout_min, from, fromClient: state.source });
     return [
-      `${to === 'cursor' ? 'Cursor' : 'Claude Code'} · ${r.model} · ${r.mode === 'write' ? 'escritura' : 'lectura'} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? ` · session_id ${r.sessionId}` : ''}`,
+      `${delegation.LABEL[to] || to} · ${r.model} · ${r.mode === 'write' ? 'escritura' : 'lectura'} · ${Math.round(r.durationMs / 1000)} s${r.sessionId ? ` · session_id ${r.sessionId}` : ''}`,
       r.mode === 'write' ? 'Verifica lo que dice antes de darlo por hecho (git diff, pruebas).' : '',
       '',
       r.text || '(sin respuesta)',
@@ -181,7 +181,7 @@ async function handle(msg) {
         protocolVersion: params.protocolVersion || PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: { name: 'agents-ram', version: require('../package.json').version },
-        instructions: 'Memoria local compartida entre Claude Code, Codex y Cursor. Consulta memory_recent al empezar y memory_search antes de pedir al usuario contexto que pudo darse en otra sesión. Con agent_delegate pides trabajo o una respuesta al agente del otro cliente (Cursor/Grok o Claude Code).',
+        instructions: 'Memoria local compartida entre Claude Code, Codex y Cursor. Consulta memory_recent al empezar y memory_search antes de pedir al usuario contexto que pudo darse en otra sesión. Con agent_delegate pides trabajo o una respuesta al agente del otro cliente (Cursor/Grok, Claude Code o Codex).',
       };
     }
     case 'ping':

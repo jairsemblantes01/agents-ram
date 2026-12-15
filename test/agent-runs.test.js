@@ -184,3 +184,25 @@ test('Grok: el hook sin --client registra el subagente como Grok', () => {
   assert.equal(r.client, 'grok');
   assert.equal(r.role, 'software-developer');
 });
+
+test('Codex: el modelo sale del último turn_context de su historial', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-sessions-'));
+  const dir = path.join(root, '2026', '12', '15');
+  fs.mkdirSync(dir, { recursive: true });
+  const id = '01a27b73-ff1d-7c62-a77b-10a4e3619fc1';
+  fs.writeFileSync(path.join(dir, `rollout-2026-12-15T15-45-30-${id}.jsonl`), [
+    JSON.stringify({ type: 'session_meta', payload: { id } }),
+    JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5.5' } }),
+    JSON.stringify({ type: 'event_msg', payload: { text: '"model":"claude-opus-5-5"' } }),
+    JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-6-luna' } }),
+  ].join('\n'));
+  const prev = process.env.AGENTS_RAM_CODEX_SESSIONS;
+  process.env.AGENTS_RAM_CODEX_SESSIONS = root;
+  try {
+    assert.equal(runs.codexModelId(id), 'gpt-6-luna');
+    assert.equal(runs.codexModelId('otra-sesion'), null);
+    assert.equal(runs.codexModelId('../x'), null);
+  } finally {
+    if (prev === undefined) delete process.env.AGENTS_RAM_CODEX_SESSIONS; else process.env.AGENTS_RAM_CODEX_SESSIONS = prev;
+  }
+});

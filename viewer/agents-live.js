@@ -26,6 +26,15 @@
       return { fam: 'opencode', label, short: 'OC' };
     }
     if (!f) return { fam: 'other', label: raw && raw !== 'heredado' ? raw : 'modelo heredado', short: '?' };
+    // GPT/Codex: el nombre entero, porque los modelos se distinguen por el sufijo
+    // (gpt-6-luna → GPT-6 Luna, gpt-5.1-codex-max → GPT-5.1 Codex Max, codex → Codex).
+    if (f[0] === 'gpt' || f[0] === 'codex') {
+      const id = String(raw).split('/').pop();
+      const g = /^gpt-?(\d+(?:\.\d+)?)(.*)$/i.exec(id);
+      const words = (t) => t.split(/[-_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+      const label = g ? `GPT-${g[1]}${g[2] ? ` ${words(g[2])}` : ''}` : words(id);
+      return { fam: 'gpt', label, short: 'GP' };
+    }
     // claude-opus-5-5 → 5.5 · cursor-grok-4.6-high → 4.6 · grok-4.7-high → 4.7
     const v = (/(\d+)[.-](\d+)(?![\d])/.exec(m.replace(/\[.*$/, '')) || [])[0];
     const version = v ? v.replace('-', '.') : '';
@@ -275,9 +284,26 @@
   let data = null;
   let timer = null;
 
+  // Orden estable de proyectos: los que trabajan arriba, cada uno en el puesto que
+  // tomó al empezar (no salta porque otro haya hecho algo más reciente). Un proyecto
+  // pierde su puesto solo cuando ya no trabaja nadie en él; entonces baja con los
+  // terminados, que siguen el orden del servidor (actividad más reciente primero).
+  const slots = new Map(); // clave del proyecto → turno en que empezó a trabajar
+  let nextSlot = 0;
+  function stableOrder(projects) {
+    const working = (p) => p.runs.some((r) => r.status === 'running');
+    const active = projects.filter(working);
+    for (const k of [...slots.keys()]) if (!active.some((p) => p.key === k)) slots.delete(k);
+    // Los nuevos, por la hora en que empezó lo que tienen en marcha.
+    const since = (p) => Math.min(...p.runs.filter((r) => r.status === 'running').map((r) => ts(r.started_at) || 0));
+    active.filter((p) => !slots.has(p.key)).sort((a, b) => since(a) - since(b)).forEach((p) => slots.set(p.key, nextSlot++));
+    active.sort((a, b) => slots.get(a.key) - slots.get(b.key));
+    return active.concat(projects.filter((p) => !working(p)));
+  }
+
   function render() {
     if (!data) return;
-    const projects = data.projects || [];
+    const projects = stableOrder(data.projects || []);
     const running = projects.reduce((n, p) => n + p.runs.filter((r) => r.status === 'running' && r.role !== 'líder').length, 0);
     const leaders = projects.reduce((n, p) => n + p.runs.filter((r) => r.status === 'running' && r.role === 'líder').length, 0);
     const count = document.getElementById('agents-count');

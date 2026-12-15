@@ -5,22 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agents Code</title>
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
+<script src="/theme-init.js"></script>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/agents-live.css">
 <script src="/icons.js"></script>
 </head>
 <body>
   <header>
-    <div class="brand">
-      <img src="/logo.svg" alt="" width="28" height="28">
-      <h1>Agents Code</h1>
-    </div>
+    <h1 id="view-title" class="view-title">Proyectos</h1>
     <div class="controls">
       <select id="project-select"><option value="">Todos los proyectos</option></select>
       <select id="source-select" aria-label="Cliente"><option value="">Todos los clientes</option></select>
       <input id="search-input" type="search" placeholder="Buscar en la memoria… (busqueda hibrida)" />
     </div>
     <button id="sync-all" class="sync-all" type="button" title="Sincroniza todo: equipo, documentos de los agentes y biblioteca en tus agentes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#refresh-cw"></use></svg><span>Sincronizar</span></button>
+    <button id="bell-btn" class="bell-btn" type="button" hidden title="Novedades del equipo" aria-label="Novedades del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#bell"></use></svg><span id="bell-count" class="bell-count" hidden></span></button>
     <div class="user-menu" id="user-menu">
       <button id="user-btn" class="user-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="user-pop" title="Tu sesión">
         <span id="user-avatar" class="user-avatar" aria-hidden="true"></span>
@@ -32,24 +31,32 @@
   </header>
 
   <nav class="tabs">
-    <div class="tabs-scroll">
-      <button class="tab active" data-view="tags-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#folder"></use></svg> Proyectos</button>
-      <button class="tab" data-view="library-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#library"></use></svg> Biblioteca</button>
-      <button class="tab" data-view="team-view" id="team-tab"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#users"></use></svg> Equipos</button>
-      <button class="tab" data-view="vault-view" id="vault-tab" hidden title="Solo para el administrador del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#lock"></use></svg> Información</button>
-      <button class="tab" data-view="account-view" id="account-tab" hidden title="Tu usuario y contraseña, y tus otros PCs"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#circle-user"></use></svg> Mi cuenta</button>
+    <div class="brand">
+      <img src="/logo.svg" alt="" width="28" height="28">
+      <span class="brand-name">Agents Code</span>
     </div>
-    <button id="bell-btn" class="bell-btn" type="button" hidden title="Novedades del equipo" aria-label="Novedades del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#bell"></use></svg><span id="bell-count" class="bell-count" hidden></span></button>
+    <div class="tabs-scroll">
+      <button class="tab active" data-view="tags-view" title="Proyectos"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#folder"></use></svg><span class="tab-label">Proyectos</span></button>
+      <button class="tab" data-view="library-view" title="Biblioteca"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#library"></use></svg><span class="tab-label">Biblioteca</span></button>
+      <button class="tab" data-view="team-view" id="team-tab" title="Equipos"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#users"></use></svg><span class="tab-label">Equipos</span></button>
+      <button class="tab" data-view="vault-view" id="vault-tab" hidden title="Solo para el administrador del equipo"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#lock"></use></svg><span class="tab-label">Información</span></button>
+      <button class="tab" data-view="account-view" id="account-tab" hidden title="Tu usuario y contraseña, y tus otros PCs"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#circle-user"></use></svg><span class="tab-label">Mi cuenta</span></button>
+    </div>
     <div class="tabs-more">
       <button id="more-btn" class="more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" title="Más vistas">
         <span id="more-label" class="more-label"></span>
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
       </button>
       <div id="more-menu" class="more-menu" role="menu" hidden>
-        <button class="tab more-item" role="menuitem" type="button" data-view="feed-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#activity"></use></svg> Actividad</button>
-        <button class="tab more-item" role="menuitem" type="button" data-view="brain-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#brain"></use></svg> Cerebro</button>
-        <button class="tab more-item" role="menuitem" type="button" data-view="settings-view"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#settings"></use></svg> Ajustes</button>
+        <button class="tab more-item" role="menuitem" type="button" data-view="feed-view" title="Actividad"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#activity"></use></svg><span class="tab-label">Actividad</span></button>
+        <button class="tab more-item" role="menuitem" type="button" data-view="brain-view" title="Cerebro"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#brain"></use></svg><span class="tab-label">Cerebro</span></button>
+        <button class="tab more-item" role="menuitem" type="button" data-view="settings-view" title="Ajustes"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#settings"></use></svg><span class="tab-label">Ajustes</span></button>
       </div>
+    </div>
+    <div class="side-spacer"></div>
+    <div class="side-foot">
+      <button id="theme-btn" class="side-btn" type="button" aria-label="Tema: Sistema" title="Tema: Sistema"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#sun-moon"></use></svg><span class="tab-label">Tema: Sistema</span></button>
+      <button id="collapse-btn" class="side-btn" type="button" aria-pressed="false" aria-label="Contraer" title="Contraer"><svg class="ic" aria-hidden="true"><use href="/icons.svg?v=8#panel-left-close"></use></svg><span class="tab-label">Contraer</span></button>
     </div>
   </nav>
 
@@ -304,6 +311,7 @@
   <script src="/console.js"></script>
   <script src="/tags.js"></script>
   <script src="/vault.js"></script>
+  <script src="/shell.js"></script>
   <script src="/nav.js"></script>
   <script src="/user-menu.js"></script>
   <script src="/agents-live.js"></script>

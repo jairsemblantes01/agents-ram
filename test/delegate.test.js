@@ -80,7 +80,7 @@ test('quien recibe una delegación no puede delegar; sin la CLI, un error claro'
     process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-ram-deleg-'));
     // os.homedir() usa HOME en Linux/macOS: ~/.local/bin queda vacío.
     await assert.rejects(d.delegate({ to: 'cursor', task: 'x', record: false }), /No está instalado el CLI de Cursor/);
-    await assert.rejects(d.delegate({ to: 'otro', task: 'x' }), /cursor o claude/);
+    await assert.rejects(d.delegate({ to: 'otro', task: 'x' }), /cursor, claude o codex/);
     await assert.rejects(d.delegate({ to: 'cursor', task: 'x', mode: 'todo' }), /read o write/);
   } finally {
     if (prev.depth === undefined) delete process.env[d.DEPTH_VAR]; else process.env[d.DEPTH_VAR] = prev.depth;
@@ -364,4 +364,48 @@ test('rechazo por política del proveedor: se marca como bloqueado, no como fall
   const other = d.classify({ code: 1, out: JSON.stringify({ type: 'result', is_error: true, result: 'falló el turno' }), err: '' });
   assert.equal(other.blocked, undefined);
   assert.doesNotMatch(other.why, /Bloqueado/);
+});
+
+test('Codex: lectura con sandbox read-only, escritura con workspace-write y la sesión se retoma con exec resume', () => {
+  const read = d.argsFor('codex', { model: 'codex', mode: 'read', cwd: '/w', prompt: 'P' });
+  assert.deepStrictEqual(read.slice(0, 2), ['exec', '--json']);
+  assert.strictEqual(values(read, '--sandbox'), 'read-only');
+  assert.strictEqual(values(read, '-C'), '/w');
+  assert.ok(!read.includes('--model'), 'sin modelo pedido se usa el de config.toml');
+  assert.deepStrictEqual(read.slice(-2), ['--', 'P']);
+  const write = d.argsFor('codex', { model: 'gpt-5.5', mode: 'write', cwd: '/w', prompt: 'P' });
+  assert.strictEqual(values(write, '--sandbox'), 'workspace-write');
+  assert.strictEqual(values(write, '--model'), 'gpt-5.5');
+  const resumed = d.argsFor('codex', { model: 'codex', mode: 'read', cwd: '/w', prompt: 'P', sessionId: 'abc' });
+  assert.deepStrictEqual(resumed.slice(0, 2), ['exec', 'resume']);
+  assert.ok(!resumed.includes('--sandbox') && !resumed.includes('-C'), 'exec resume no acepta --sandbox ni -C');
+  assert.strictEqual(values(resumed, '-c'), 'sandbox_mode="read-only"');
+  assert.deepStrictEqual(resumed.slice(-3), ['abc', '--', 'P']);
+});
+
+test('Codex: modelo por defecto y AGENTS_RAM_CODEX_MODEL', () => {
+  withEnv({ AGENTS_RAM_CODEX_MODEL: undefined }, () => assert.strictEqual(d.modelFor('codex', null, undefined), 'codex'));
+  withEnv({ AGENTS_RAM_CODEX_MODEL: 'gpt-5.5' }, () => assert.strictEqual(d.modelFor('codex', null, undefined), 'gpt-5.5'));
+  assert.strictEqual(d.modelFor('codex', null, 'o4'), 'o4');
+});
+
+test('Codex: lee la respuesta y el thread_id del JSONL; turn.failed es error; un error suelto con reintento no', () => {
+  const ok = [
+    '{"type":"thread.started","thread_id":"t-1"}',
+    '{"type":"turn.started"}',
+    '{"type":"error","message":"Reconnecting... 1/5"}',
+    '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Hecho"}}',
+    '{"type":"turn.completed","usage":{}}',
+  ].join('\n');
+  assert.deepStrictEqual(d.classifyCodex({ code: 0, out: ok, err: 'Reading additional input from stdin...' }), { ok: true, text: 'Hecho', sessionId: 't-1' });
+  const bad = '{"type":"thread.started","thread_id":"t-2"}\n{"type":"turn.failed","error":{"message":"quota exceeded"}}';
+  assert.deepStrictEqual(d.classifyCodex({ code: 1, out: bad, err: '' }), { ok: false, why: 'quota exceeded' });
+  const policy = '{"type":"turn.failed","error":{"message":"This request violates our usage policy"}}';
+  assert.strictEqual(d.classifyCodex({ code: 1, out: policy, err: '' }).blocked, true);
+  assert.strictEqual(d.classifyCodex({ code: 2, out: '', err: 'Reading additional input from stdin...\nNot logged in' }).why, 'Not logged in');
+});
+
+test('Codex figura entre los destinos', () => {
+  assert.ok(d.TARGETS.includes('codex'));
+  assert.ok('codex' in d.available());
 });

@@ -49,6 +49,8 @@
     label.innerHTML = inMenu ? tab.innerHTML.trim() : '';
     if (inMenu) setOpen(false);
     else reveal(tab);
+    const title = document.getElementById('view-title');
+    if (title) title.textContent = (tab.querySelector('.tab-label') || tab).textContent.trim();
   }));
 
   document.addEventListener('click', (e) => {

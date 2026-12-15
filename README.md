@@ -135,6 +135,7 @@ Restart your agents (in Codex, run `/hooks` once to trust the new hooks), open t
 | Optional: **Ollama** | Semantic search, distilled facts and report summaries ([details](docs/TECHNICAL.md#local-model-ollama)). Easy to turn off on PCs that can't run it |
 | Optional: **graphify**, **codebase-memory-mcp** | Code graph and index of each team repo, prepared after every sync |
 | Optional: **Cursor CLI** (`cursor-agent`) | Lets [`agent_delegate`](#agent-bridge-agent_delegate) hand tasks to Grok |
+| Optional: **Codex CLI** (`codex`) | Lets [`agent_delegate`](#agent-bridge-agent_delegate) hand tasks to Codex (GPT): `npm install -g @openai/codex`, then `codex login` |
 | Optional: **desktop app** | `npm run desktop`: dashboard always on and a top-bar icon (Linux) |
 
 ## Team features
@@ -288,6 +289,7 @@ The leader agent can hand work to an agent of another client and keep deciding a
 itself, for example Claude Code (Opus) asking Cursor's Grok to run QA.
 
 - `to: "cursor"` runs `cursor-agent` (or `agent`). If its `--version` says `grok` (Grok Build, the default since `cursor-agent update`), the bridge speaks Grok's headless protocol and the default model is `grok-4.7-high`; with the old Cursor CLI it stays `cursor-grok-4.6-high`. `AGENTS_RAM_CURSOR_FLAVOR=grok|cursor` forces one protocol. `AGENTS_RAM_CURSOR_MODEL` overrides that default when no `model` is passed; a `model` you pass is sent as is. `to: "claude"` uses `sonnet`.
+- `to: "codex"` runs `codex exec --json` (`--sandbox read-only` to read, `workspace-write` to write). Without a `model` Codex uses the one in `~/.codex/config.toml` and the panel shows it as `codex`; `AGENTS_RAM_CODEX_MODEL` sets a default. `session_id` continues the thread with `codex exec resume`.
 - A delegation is stopped after 60 minutes by default. Change it per call with `timeout_min` (MCP) or `--timeout <minutes>` (`bin/delegate.js`), or for every call with `AGENTS_RAM_DELEGATE_TIMEOUT_MIN` (1 to 1440). Files the agent already wrote stay on disk when it is stopped.
 - `mode: "read"` (default) changes nothing; `mode: "write"` may edit project files, never commit,
   push or deploy. In read mode Grok gets no MCP tools (`--deny '*__*'`): a headless Grok that asks
@@ -298,7 +300,7 @@ itself, for example Claude Code (Opus) asking Cursor's Grok to run QA.
   `code-reviewer`, `software-qa`…); `session_id` continues the same conversation.
 - A delegate cannot delegate again, and every exchange is saved as a note in the project memory.
 
-From the terminal: `node bin/delegate.js --to cursor [--write] [--role software-qa] "task"`.
+From the terminal: `node bin/delegate.js --to cursor|claude|codex [--write] [--role software-qa] "task"`.
 
 ### Your user on several PCs
 
