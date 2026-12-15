@@ -37,3 +37,19 @@ test('OpenCode: sesiones, costo y tokens de `opencode stats`', () => {
   assert.equal(s.cost, '$0.00');
   assert.equal(s.input, '245.3K');
 });
+
+test('la barra de estado guarda la cuota de Claude Code solo si llega rate_limits', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-claude-')), 'sub', 'claude-rate-limits.json');
+  const prev = process.env.AGENTS_RAM_CLAUDE_LIMITS;
+  process.env.AGENTS_RAM_CLAUDE_LIMITS = file;
+  try {
+    assert.equal(u.saveClaudeLimits({ model: { id: 'claude-opus-5-5' } }), false);
+    assert.equal(fs.existsSync(file), false);
+    assert.equal(u.saveClaudeLimits({ model: { id: 'claude-opus-5-5' }, rate_limits: { five_hour: { used_percentage: 40, resets_at: 1797379800 } } }), true);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    assert.equal(saved.model, 'claude-opus-5-5');
+    assert.deepEqual(u.claudeFromCache(saved).map((w) => [w.label, w.used_percent]), [['5 horas', 40]]);
+  } finally {
+    if (prev === undefined) delete process.env.AGENTS_RAM_CLAUDE_LIMITS; else process.env.AGENTS_RAM_CLAUDE_LIMITS = prev;
+  }
+});

@@ -137,6 +137,7 @@ Restart your agents (in Codex, run `/hooks` once to trust the new hooks), open t
 | Optional: **Cursor CLI** (`cursor-agent`) | Lets [`agent_delegate`](#agent-bridge-agent_delegate) hand tasks to Grok |
 | Optional: **Codex CLI** (`codex`) | Lets [`agent_delegate`](#agent-bridge-agent_delegate) hand tasks to Codex (GPT): `npm install -g @openai/codex`, then `codex login` |
 | Optional: **desktop app** | `npm run desktop`: dashboard always on and a top-bar icon (Linux) |
+| Optional: **Claude Code status line** | Lets the **Uso** button show the Claude Code plan quota. Ask your agent to follow [docs/CLAUDE-STATUSLINE.md](docs/CLAUDE-STATUSLINE.md) |
 
 ## Team features
 
@@ -344,7 +345,9 @@ stored, and `<private>...</private>` blocks are never stored.
 `npm run viewer` serves the dashboard on <http://localhost:4317> (bound to `127.0.0.1`):
 **Proyectos**, **Biblioteca**, **Equipos**, **Información** (administrator) and **Mi cuenta**, plus
 **Actividad** (the memory feed) and **Cerebro** (a 3D graph of memories) in the ⋯ menu, and the
-**Agentes** panel.
+**Agentes** panel. The **Uso** button opens the used and remaining quota of each provider installed
+on the PC (Claude Code, Codex, Cursor and OpenCode); Claude Code's needs its status line to save it
+([docs/CLAUDE-STATUSLINE.md](docs/CLAUDE-STATUSLINE.md)).
 
 Every project with a name has a **Consola** tab: a real terminal (your own shell, as a login shell)
 opened in the project's folder, so you can run `claude`, `cursor-agent` or `npm` without leaving the
