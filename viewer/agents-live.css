@@ -14,6 +14,7 @@
   --m-other: #94a3b8;
   --ag-ok: #4ade80;
   --ag-bad: #ff7b7b;
+  --ag-warn: #f0b429;
 }
 
 /* Botón de la cabecera */
@@ -207,3 +208,9 @@
 @media (prefers-reduced-motion: reduce) { .fl-edge .fl-line { animation: none !important; } }
 /* En vertical no hay sitio entre la línea y la tarjeta: la tarjeta ya dice qué hace. */
 .fl-tree.vertical .fl-label { display: none; }
+
+/* Rechazo del proveedor del modelo por su política de uso: aviso, no fallo. */
+.ag-card.error.blocked { border-color: color-mix(in srgb, var(--ag-warn) 60%, var(--border)); }
+.ag-card.error.blocked .ag-state, .ag-card.error.blocked .ag-verb { color: var(--ag-warn); }
+.fl-edge.error.blocked .fl-line { stroke: var(--ag-warn); }
+.fl-edge.error.blocked .fl-head { fill: var(--ag-warn); }

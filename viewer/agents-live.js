@@ -59,7 +59,8 @@
   }
 
   // Rechazo del proveedor del modelo (lib/delegate.js, BLOCKED_PREFIX): no es un fallo.
-  const blocked = (r) => r.status === 'error' && /^Entregó: Bloqueado por política del proveedor/.test(r.last_action || '');
+  // También las de antes de este cambio, que guardaron el mensaje del proveedor tal cual.
+  const blocked = (r) => r.status === 'error' && /^Entregó: (?:Bloqueado por política del proveedor|Request blocked)|usage polic|content polic/i.test(r.last_action || '');
 
   function describe(r) {
     const [role, verb] = ROLES[r.role] || [r.role || 'Agente', 'Trabajando'];
@@ -74,7 +75,7 @@
       else if (k) { ic = k[0]; doing = `Coordinando · ${k[1]}`; }
     } else if (r.status === 'idle') doing = 'En espera';
     else if (r.status === 'done') doing = 'Terminó';
-    else if (r.status === 'error') { doing = blocked(r) ? 'Bloqueado por política del proveedor' : 'Falló'; if (blocked(r)) ic = 'shield-alert'; }
+    else if (r.status === 'error') { doing = blocked(r) ? 'Bloqueado por política del proveedor' : 'Falló'; if (blocked(r)) ic = 'triangle-alert'; }
     else if (r.status === 'stale') doing = 'Sin señal';
     return { role, doing, ic };
   }
@@ -210,7 +211,7 @@
           lx = x1 + 6; ly = (y1 + y2) / 2;
         }
         const live = run.status === 'running';
-        const g = svgEl('g', { class: `fl-edge ${run.status}` });
+        const g = svgEl('g', { class: `fl-edge ${run.status}${blocked(run) ? ' blocked' : ''}` });
         g.style.setProperty('--c', color);
         g.appendChild(svgEl('path', { d, class: 'fl-line-bg' }));
         const line = svgEl('path', { d, class: 'fl-line' });

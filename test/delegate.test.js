@@ -351,3 +351,17 @@ test('tope de la delegación: 60 min por defecto, variable y valor pedido', () =
     assert.strictEqual(d.timeoutMinutes(), 60, 'variable inválida cae a 60');
   });
 });
+
+test('rechazo por política del proveedor: se marca como bloqueado, no como fallo genérico', () => {
+  const msg = "Request blocked: We are unable to complete this request because it was blocked under the model provider's usage policy.";
+  const c = d.classify({ code: 1, out: JSON.stringify({ type: 'result', is_error: true, result: msg }), err: '' });
+  assert.equal(c.ok, false);
+  assert.equal(c.blocked, true);
+  assert.ok(c.why.startsWith(`${d.BLOCKED_PREFIX}: Request blocked`));
+  const viaErr = d.classify({ code: 1, out: '', err: msg });
+  assert.equal(viaErr.blocked, true);
+  // Un fallo cualquiera sigue siendo fallo.
+  const other = d.classify({ code: 1, out: JSON.stringify({ type: 'result', is_error: true, result: 'falló el turno' }), err: '' });
+  assert.equal(other.blocked, undefined);
+  assert.doesNotMatch(other.why, /Bloqueado/);
+});
