@@ -337,26 +337,37 @@
         <div class="team-row"><button type="button" class="doc-resolve" data-choice="theirs">Usar la del equipo</button><button type="button" class="doc-resolve" data-choice="mine">Subir la mía encima</button></div></div>` : ''}
       <div class="lib-modes">
         <button type="button" data-dmode="view" class="${state.doc.mode === 'view' ? 'on' : ''}">Formato</button>
+        <button type="button" data-dmode="split" class="${state.doc.mode === 'split' ? 'on' : ''}">Dividida</button>
         <button type="button" data-dmode="edit" class="${state.doc.mode === 'edit' ? 'on' : ''}">Editar</button>
         <span class="lib-modes-hint">${esc(short(doc.abs))}</span>
       </div>
       ${branchRow(doc)}
-      <textarea id="doc-body" spellcheck="false" ${state.doc.mode === 'edit' ? '' : 'hidden'} ${doc.canEdit ? '' : 'readonly'}>${esc(doc.content)}</textarea>
-      <article id="doc-preview" class="lib-preview md" ${state.doc.mode === 'view' ? '' : 'hidden'}>${window.MiniMarkdown.render(doc.content) || '<p class="md-empty">Vacío</p>'}</article>
+      <div id="doc-pane" class="doc-pane mode-${state.doc.mode}">
+        <textarea id="doc-body" spellcheck="false" aria-label="Contenido" ${doc.canEdit ? '' : 'readonly'}>${esc(doc.content)}</textarea>
+        <article id="doc-preview" class="lib-preview md" aria-label="Vista con formato">${window.MiniMarkdown.render(doc.content) || '<p class="md-empty">Vacío</p>'}</article>
+      </div>
       <div class="lib-buttons">
         ${doc.canEdit ? '<button type="button" class="primary" id="doc-save">Guardar</button><button type="button" class="danger" id="doc-delete">Eliminar</button>' : '<span class="proj-muted">Solo lectura (eres lector en el equipo).</span>'}
         <span id="doc-msg" class="lib-msg">${quiet ? '' : 'Al guardar se escribe en este PC; para compartirlo, Sincronizar en el explorador.'}</span>
       </div>`;
     showDocView();
     $('#doc-back').addEventListener('click', () => open(tag));
+    const renderPreview = () => { $('#doc-preview').innerHTML = window.MiniMarkdown.render($('#doc-body').value) || '<p class="md-empty">Vacío</p>'; };
+    view.classList.toggle('wide', state.doc.mode === 'split');
     view.querySelectorAll('[data-dmode]').forEach((b) => b.addEventListener('click', () => {
       state.doc.mode = b.dataset.dmode;
-      if (state.doc.mode === 'view') $('#doc-preview').innerHTML = window.MiniMarkdown.render($('#doc-body').value) || '<p class="md-empty">Vacío</p>';
-      $('#doc-body').hidden = state.doc.mode !== 'edit';
-      $('#doc-preview').hidden = state.doc.mode !== 'view';
+      if (state.doc.mode !== 'edit') renderPreview();
+      $('#doc-pane').className = `doc-pane mode-${state.doc.mode}`;
+      view.classList.toggle('wide', state.doc.mode === 'split');
       view.querySelectorAll('[data-dmode]').forEach((x) => x.classList.toggle('on', x === b));
     }));
-    $('#doc-body').addEventListener('input', () => { state.doc.dirty = true; state.doc.armedSwitch = null; docMsg('Sin guardar', 'muted'); });
+    let previewTimer = null;
+    $('#doc-body').addEventListener('input', () => {
+      state.doc.dirty = true; state.doc.armedSwitch = null; docMsg('Sin guardar', 'muted');
+      if (state.doc.mode !== 'split') return;
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(renderPreview, 150);
+    });
     $('#doc-save')?.addEventListener('click', saveDoc);
     $('#doc-delete')?.addEventListener('click', async (e) => {
       if (!state.doc.armedDelete) { state.doc.armedDelete = true; e.target.textContent = '¿Seguro? Clic otra vez'; docMsg('Se borra de este PC; si está en el equipo, al sincronizar se borra para todos.', 'bad'); return; }

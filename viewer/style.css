@@ -941,8 +941,39 @@ textarea:focus-visible,
   width: 100%; min-height: 58vh; resize: vertical; background: var(--bg); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-#doc-body[hidden], #doc-preview[hidden] { display: none; }
 #doc-preview { min-height: 58vh; }
+.proj-doc.wide { max-width: none; }
+.doc-pane { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.doc-pane.mode-view #doc-body, .doc-pane.mode-edit #doc-preview { display: none; }
+.doc-pane.mode-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.doc-pane.mode-split #doc-body, .doc-pane.mode-split #doc-preview { height: 62vh; min-height: 360px; resize: none; }
+.doc-pane.mode-split #doc-preview { overflow: auto; }
+@media (max-width: 900px) {
+  .doc-pane.mode-split { grid-template-columns: minmax(0, 1fr); }
+  .doc-pane.mode-split #doc-body, .doc-pane.mode-split #doc-preview { height: 46vh; min-height: 240px; }
+}
+
+/* Columna izquierda contraíble de Proyectos, Biblioteca e Información (viewer/panels.js) */
+.lib { transition: grid-template-columns .18s ease; }
+.lib > .lib-side { position: relative; }
+.lib > .lib-side > .lib-actions { padding-right: 26px; }
+.lib .lib-actions > .side-toggle {
+  position: absolute; top: 14px; right: 8px; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: none; border-color: transparent; color: var(--muted);
+}
+.lib .lib-actions > .side-toggle:hover { color: var(--text); border-color: transparent; background: var(--panel); }
+.lib .lib-actions > .side-toggle .ic { margin: 0; }
+.lib.side-collapsed { grid-template-columns: 44px minmax(0, 1fr); }
+.lib.side-collapsed > .lib-side { padding: 10px 7px; overflow: hidden; }
+.lib.side-collapsed > .lib-side > :not(.lib-actions) { display: none !important; }
+.lib.side-collapsed > .lib-side > .lib-actions > :not(.side-toggle) { display: none; }
+.lib.side-collapsed > .lib-side > .lib-actions { padding-right: 0; }
+.lib.side-collapsed > .lib-side > .lib-actions > .side-toggle { position: static; }
+@media (max-width: 760px) {
+  .lib.side-collapsed { grid-template-columns: 1fr; }
+  .lib.side-collapsed > .lib-side { padding: 6px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .lib { transition: none; } }
 /* El árbol vive dentro de la lista lateral: sus botones no usan el diseño de las filas */
 .lib-list .doc-tree button { display: inline-flex; align-items: center; gap: 4px; width: auto; grid-template-columns: none; }
 .lib-list .doc-tree .doc-file { display: block; width: 100%; }
@@ -1465,6 +1496,11 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
     min-height: 0;
   }
   .lib-main > .lib-editor { overflow: hidden; max-width: none; }
+  /* Proyecto: lo de arriba (volver, nombre, pestañas) nunca se encoge; el contenido largo
+     (p. ej. «Comparten memoria» con cientos de carpetas) hace scroll y las pestañas se quedan fijas. */
+  .lib-main > #tag-editor { overflow-y: auto; }
+  #tag-editor > :not(.console-panel) { flex-shrink: 0; }
+  #tag-editor > .ptabs { position: sticky; top: 0; z-index: 2; background: var(--bg); }
   .lib-main > .proj-overview, .lib-main > .proj-explore, .lib-main > .proj-doc { overflow: auto; }
   .lib-editor > .console-panel { flex: 1 1 auto; min-height: 320px; height: auto; }
 }
@@ -1491,6 +1527,8 @@ h2 .ic { width: .95em; height: .95em; vertical-align: -0.1em; }
 .console-cmd { display: block; width: fit-content; max-width: 100%; overflow-x: auto; padding: 6px 10px; border-radius: 6px; background: var(--code-bg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; user-select: all; }
 .console-actions { margin-left: auto; display: flex; gap: 6px; }
 .console-actions button[hidden] { display: none; }
+.console-shell-select { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 12.5px; }
+.console-shell-select[hidden] { display: none; }
 .console-note, .console-narrow { margin: 0; font-size: 12px; color: var(--muted); }
 .console-narrow { color: var(--note); }
 .console-narrow[hidden], .console-msg[hidden] { display: none; }

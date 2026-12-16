@@ -134,7 +134,11 @@
     const close = el('button', 'tag-act danger', 'Cerrar consola');
     close.type = 'button';
     close.hidden = true;
-    actions.append(reopen, close);
+    const shellSel = el('select', 'console-shell-select');
+    shellSel.setAttribute('aria-label', 'Shell de la consola');
+    shellSel.title = 'Con qué shell trabajar en esta consola';
+    shellSel.hidden = true;
+    actions.append(shellSel, reopen, close);
     bar.append(path, shell, status, actions);
     const note = el('p', 'console-note', 'Las consolas se cierran al reiniciar o parar el visor. Ctrl+Alt+E (o Ctrl+Shift+E) devuelve el foco a las pestañas.');
     const narrow = el('p', 'console-narrow', 'Una terminal sin teclado físico es poco práctica.');
@@ -146,12 +150,13 @@
     box.append(bar, note, narrow, msgBox, host);
     panel.appendChild(box);
     const e = {
-      project, box, path, shell, status, reopen, close, msgBox, host, narrow,
+      project, box, path, shell, status, reopen, close, msgBox, host, narrow, shellSel,
       term: null, fit: null, ws: null, id: null, received: 0, pending: 0, paused: false,
       state: 'idle', retries: 0, retryTimer: null, resizeTimer: null, armTimer: null, ro: null, token: 0,
     };
     narrowQuery.addEventListener('change', () => { narrow.hidden = !narrowQuery.matches; });
     reopen.addEventListener('click', () => { dispose(e, false); start(e, { reopen: true }); });
+    shellSel.addEventListener('change', () => switchShell(e, shellSel.value));
     close.addEventListener('click', () => onClose(e));
     return e;
   }
@@ -255,6 +260,7 @@
       const info = await api('GET', `/api/console/info?project=${encodeURIComponent(e.project)}`);
       if (e.token !== my) return;
       token = info.token;
+      fillShells(e, info.shells || [], info.project && info.project.session);
       if (!info.available) { endState(e, 'unavailable', 'No disponible', { reopen: false }); message(e, el('p', 'lib-msg bad', info.reason)); return; }
       const roots = (info.project && info.project.roots) || [];
       const found = info.project && info.project.session;
@@ -285,6 +291,32 @@
     }
   }
 
+  // Selector de shell: las instaladas en este PC. La elección se recuerda en este navegador.
+  const SHELL_KEY = 'agents-ram.console.shell';
+  const savedShell = () => { try { return localStorage.getItem(SHELL_KEY); } catch { return null; } };
+  function fillShells(e, shells, session) {
+    e.shellSel.replaceChildren(...shells.map((x) => {
+      const o = el('option', '', x.default ? `${x.id} (predeterminada)` : x.id);
+      o.value = x.id;
+      o.title = x.path;
+      return o;
+    }));
+    e.shellSel.hidden = shells.length < 2;
+    const live = session && session.state !== 'ended' ? shells.find((x) => x.path === session.shell) : null;
+    const saved = shells.find((x) => x.id === savedShell());
+    const pick = live || saved || shells.find((x) => x.default) || shells[0];
+    if (pick) e.shellSel.value = pick.id;
+  }
+
+  // Cambiar de shell cierra la consola de este proyecto y abre una nueva con la elegida.
+  async function switchShell(e, id) {
+    try { localStorage.setItem(SHELL_KEY, id); } catch { /* sin almacenamiento */ }
+    const old = e.id;
+    dispose(e, false);
+    if (old) { try { await api('POST', '/api/console/close', { id: old }); } catch { /* ya cerrada */ } }
+    start(e, { reopen: true });
+  }
+
   function chooser(e, existing, my) {
     e.state = 'choose';
     setStatus(e, 'Elige la carpeta');
@@ -306,6 +338,7 @@
     showTerm(e);
     fitNow(e);
     const body = { project: e.project, cols: e.term.cols, rows: e.term.rows };
+    if (!e.shellSel.hidden && e.shellSel.value) body.shell = e.shellSel.value;
     if (rootIndex !== null) body.root = rootIndex;
     let r;
     try { r = await api('POST', '/api/console/open', body); } catch (err) {

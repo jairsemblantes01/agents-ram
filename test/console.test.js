@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const {
-  ConsoleManager, OutputLog, chooseShell, shellEnv, availability, HELPER,
+  ConsoleManager, OutputLog, chooseShell, listShells, shellEnv, availability, HELPER,
 } = require('../lib/console');
 
 const av = availability();
@@ -378,4 +378,30 @@ test('CR-003: el ayudante sale por EOF de stdin aunque tenga 512 KiB de entrada 
     try { process.kill(-h.pid, 'SIGKILL'); } catch { /* ya terminó */ }
     for (const pid of spawnSync('pgrep', ['-f', `^sleep ${n}$`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean)) { try { process.kill(Number(pid), 'SIGKILL'); } catch { /* ya terminó */ } }
   }
+});
+
+test('listShells: shells de /etc/shells, una por nombre, la de $SHELL primero, sin rbash ni screen', () => {
+  const etc = '# comentario\n/bin/sh\n/bin/bash\n/usr/bin/bash\n/bin/rbash\n/usr/bin/screen\n/no/existe/zsh\nrelativa\n';
+  const list = listShells({ SHELL: '/bin/bash' }, { read: () => etc });
+  assert.equal(list[0].id, 'bash');
+  assert.equal(list[0].default, true);
+  assert.deepEqual(list.map((x) => x.id), ['bash', 'sh']);
+  assert.equal(list.filter((x) => x.default).length, 1);
+  // Sin /etc/shells: al menos la predeterminada.
+  assert.deepEqual(listShells({ SHELL: '/bin/sh' }, { read: () => { throw new Error('no'); } }).map((x) => x.id), ['sh']);
+});
+
+test('open con shell: solo una de las instaladas y no cambia la de una consola abierta', { skip }, async () => {
+  const dir = mkdir('shellpick');
+  const shells = () => [{ id: 'sh', path: '/bin/sh', default: true }, { id: 'bash', path: '/bin/bash', default: false }];
+  const m = manager({ p: [dir], q: [dir] }, { shells });
+  await assert.rejects(m.open({ project: 'p', cols: 80, rows: 24, shell: '/bin/bash' }), (e) => e.status === 400);
+  await assert.rejects(m.open({ project: 'p', cols: 80, rows: 24, shell: 'fish' }), (e) => e.status === 400);
+  await assert.rejects(m.open({ project: 'p', cols: 80, rows: 24, shell: 7 }), (e) => e.status === 400);
+  const { session } = await m.open({ project: 'p', cols: 80, rows: 24, shell: 'bash' });
+  assert.equal(session.shell, '/bin/bash');
+  assert.equal((await m.open({ project: 'p', cols: 80, rows: 24, shell: 'bash' })).state, 'existing');
+  await assert.rejects(m.open({ project: 'p', cols: 80, rows: 24, shell: 'sh' }), (e) => e.status === 409);
+  const other = await m.open({ project: 'q', cols: 80, rows: 24 });
+  assert.equal(other.session.shell, '/bin/sh');
 });
